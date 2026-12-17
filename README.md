@@ -20,9 +20,9 @@ Grab the setup exe from [Releases](https://github.com/MFKeegan/EDSpotify/release
 
 Click the tray icon to change any of this. For specific journal events, use **Edit event list**.
 
-## Radio static
+## Losing signal
 
-While Spotify is playing, static cuts into the music during interdictions, emergency drops and ship damage like a broken canopy. There's a lighter version in hyperspace. You can change the volume or turn it off in settings, and **Test static** lets you hear it.
+The music cuts in and out during interdictions, emergency drops and ship damage like a broken canopy, and now and then in hyperspace. You can turn either off in settings, and **Test cutouts** lets you hear it.
 
 Elite doesn't log emergency drops, so EDSpotify works them out from how you left supercruise. Dropping out by choice in open space counts as one too.
 

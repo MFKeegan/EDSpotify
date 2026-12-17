@@ -24,7 +24,7 @@ const ID_STARTUP: usize = 100;
 const ID_TEST: usize = 101;
 const ID_FILE: usize = 102;
 const ID_DEFAULTS: usize = 103;
-const ID_TEST_STATIC: usize = 104;
+const ID_TEST_CUTOUTS: usize = 104;
 /// Checkbox n has id ID_CHECK + n.
 const ID_CHECK: usize = 200;
 
@@ -62,18 +62,18 @@ const CHECKS: [Check; 9] = [
         c.kind_on(Kind::Docking)
     }),
     (
-        "static",
+        "cutouts",
         "danger",
         "Interdictions, emergency drops and damage",
-        |c| c.static_danger,
+        |c| c.cut_danger,
     ),
-    ("static", "hyperspace", "Hyperspace, more lightly", |c| {
-        c.static_hyperspace
+    ("cutouts", "hyperspace", "Hyperspace, now and then", |c| {
+        c.cut_hyperspace
     }),
 ];
 /// Index in CHECKS of the first kind; kinds line up with the first sliders.
 const FIRST_KIND: usize = 3;
-const FIRST_STATIC: usize = FIRST_KIND + Kind::ALL.len();
+const FIRST_CUTOUT: usize = FIRST_KIND + Kind::ALL.len();
 
 struct Slider {
     section: &'static str,
@@ -119,16 +119,11 @@ const fn time(
     }
 }
 
-const SLIDERS: [Slider; 9] = [
+const SLIDERS: [Slider; 8] = [
     level("jump", |c| c.level(Kind::Jump) as f64 * 100.0),
     level("combat", |c| c.level(Kind::Combat) as f64 * 100.0),
     level("alert", |c| c.level(Kind::Alert) as f64 * 100.0),
     level("docking", |c| c.level(Kind::Docking) as f64 * 100.0),
-    Slider {
-        section: "static",
-        label: "Static volume",
-        ..level("volume", |c| c.static_volume as f64 * 100.0)
-    },
     time("fade_down", "Fade down over", (1, 60, 0.05), |c| {
         c.fade_down
     }),
@@ -282,7 +277,7 @@ fn create() -> windows::core::Result<()> {
         let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         let mut r = RECT {
             right: 486 * dpi as i32 / 96,
-            bottom: 614 * dpi as i32 / 96,
+            bottom: 580 * dpi as i32 / 96,
             ..Default::default()
         };
         let _ = AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), dpi);
@@ -331,27 +326,25 @@ fn build(hwnd: HWND, dpi: i32) -> windows::core::Result<Window> {
     let startup = l.check("Start EDSpotify with Windows", ID_STARTUP, 92, 440)?;
 
     l.label("Spotify volume during:", (20, 130, 440, 20))?;
-    for (i, c) in CHECKS[FIRST_KIND..FIRST_STATIC].iter().enumerate() {
+    for (i, c) in CHECKS[FIRST_KIND..FIRST_CUTOUT].iter().enumerate() {
         let y = 154 + 30 * i as i32;
         checks.push(l.check(c.2, ID_CHECK + FIRST_KIND + i, y, 190)?);
         sliders.push(l.slider(&SLIDERS[i], y)?);
     }
-    l.label("Radio static over the music during:", (20, 288, 440, 20))?;
-    for (i, c) in CHECKS[FIRST_STATIC..].iter().enumerate() {
-        checks.push(l.check(c.2, ID_CHECK + FIRST_STATIC + i, 310 + 26 * i as i32, 440)?);
+    l.label("Music cuts in and out during:", (20, 288, 440, 20))?;
+    for (i, c) in CHECKS[FIRST_CUTOUT..].iter().enumerate() {
+        checks.push(l.check(c.2, ID_CHECK + FIRST_CUTOUT + i, 310 + 26 * i as i32, 440)?);
     }
+    l.label("Timing:", (20, 368, 440, 20))?;
     for (i, s) in SLIDERS[sliders.len()..].iter().enumerate() {
-        let y = if i == 0 { 366 } else { 394 + 30 * i as i32 };
-        if i == 1 {
-            l.label("Timing:", (20, 402, 440, 20))?;
-        }
+        let y = 390 + 30 * i as i32;
         l.label(s.label, (20, y + 3, 196, 20))?;
         sliders.push(l.slider(s, y)?);
     }
-    l.button("Test (3 seconds)", ID_TEST, 20, 566, 106)?;
-    l.button("Test static", ID_TEST_STATIC, 133, 566, 106)?;
-    l.button("Edit event list...", ID_FILE, 246, 566, 106)?;
-    l.button("Restore defaults", ID_DEFAULTS, 359, 566, 106)?;
+    l.button("Test (3 seconds)", ID_TEST, 20, 532, 106)?;
+    l.button("Test cutouts", ID_TEST_CUTOUTS, 133, 532, 106)?;
+    l.button("Edit event list...", ID_FILE, 246, 532, 106)?;
+    l.button("Restore defaults", ID_DEFAULTS, 359, 532, 106)?;
     Ok(Window {
         hwnd,
         font,
@@ -394,7 +387,7 @@ pub fn refresh() {
     for (i, (bar, label)) in sliders.into_iter().enumerate() {
         unsafe {
             SendMessageW(bar, TBM_SETPOS, WPARAM(1), LPARAM(positions[i] as _));
-            if let Some(&on) = on[FIRST_KIND..FIRST_STATIC].get(i) {
+            if let Some(&on) = on[FIRST_KIND..FIRST_CUTOUT].get(i) {
                 let _ = EnableWindow(bar, on);
             }
         }
@@ -456,8 +449,8 @@ fn clicked(id: usize, control: HWND) {
             with_app(App::test);
             crate::tray::wake();
         }
-        ID_TEST_STATIC => {
-            with_app(App::test_static);
+        ID_TEST_CUTOUTS => {
+            with_app(App::test_cutouts);
             crate::tray::wake();
         }
         ID_FILE => {

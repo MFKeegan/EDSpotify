@@ -1,6 +1,7 @@
 //! Command-line helpers for checking and tuning.
 use crate::audio::{self, Audio};
 use crate::config::{Config, Kind};
+use crate::interference::Signal;
 use crate::journal;
 use crate::logic::{timestamp, Logic};
 use std::fs;
@@ -18,13 +19,13 @@ pub fn replay(path: &Path) {
     } else {
         vec![path.to_path_buf()]
     };
-    let (mut total, mut strong, mut light, mut bursts) = (0.0, 0.0, 0.0, 0);
+    let (mut total, mut bad, mut weak, mut bursts) = (0.0, 0.0, 0.0, 0);
     let (mut ducked, mut count, mut longest) = ([0.0f64; KINDS], [0u32; KINDS], [0.0f64; KINDS]);
     for f in &files {
         let bytes = fs::read(f).unwrap_or_default();
         let mut logic = Logic::default();
         let mut t = None;
-        let mut signal = 0.0;
+        let mut signal = Signal::Clear;
         let mut current: Option<(Kind, f64)> = None;
         for line in String::from_utf8_lossy(&bytes).lines() {
             let Some(ts) = timestamp(line) else { continue };
@@ -42,12 +43,12 @@ pub fn replay(path: &Path) {
                     ducked[i] += STEP;
                     longest[i] = longest[i].max(*t + STEP - since);
                 }
-                let before = std::mem::replace(&mut signal, logic.interference(*t, &cfg));
-                if signal == 1.0 {
-                    strong += STEP;
-                    bursts += (before < 1.0) as u32;
-                } else if signal > 0.0 {
-                    light += STEP;
+                let before = std::mem::replace(&mut signal, logic.signal(*t, &cfg));
+                if signal == Signal::Bad {
+                    bad += STEP;
+                    bursts += (before != Signal::Bad) as u32;
+                } else if signal == Signal::Weak {
+                    weak += STEP;
                 }
                 *t += STEP;
                 total += STEP;
@@ -67,9 +68,9 @@ pub fn replay(path: &Path) {
         );
     }
     println!(
-        "static   {bursts:5} times  {:6.1} min, and {:.1} min in hyperspace",
-        strong / 60.0,
-        light / 60.0
+        "cutouts  {bursts:5} times  {:6.1} min, and {:.1} min in hyperspace",
+        bad / 60.0,
+        weak / 60.0
     );
     let share = ducked.iter().sum::<f64>() / f64::max(total, 1.0) * 100.0;
     println!("ducked {share:.1}% of the time");

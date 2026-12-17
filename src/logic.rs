@@ -1,6 +1,7 @@
 //! Decides, from game events alone, whether Spotify should be ducked.
 //! Knows nothing about Windows; every input carries a time in seconds.
 use crate::config::{Config, Kind};
+use crate::interference::Signal;
 
 const FLAG_SHIELDS_UP: u64 = 1 << 3;
 const FLAG_LOW_FUEL: u64 = 1 << 19;
@@ -21,8 +22,6 @@ const FLAG_INTERDICTED: u64 = 1 << 23;
 const FLAG_FSD_JUMP: u64 = 1 << 30;
 /// From the StartJump event until the ship is in the tunnel.
 const JUMP_COUNTDOWN: f64 = 5.0;
-/// How bad the static gets in hyperspace, where 1 is an interdiction.
-const HYPERSPACE_STATIC: f32 = 0.4;
 /// Longest a jump may last if its arrival event never shows up.
 const JUMP_TIMEOUT: f64 = 90.0;
 
@@ -73,8 +72,8 @@ pub struct Logic {
     combat_music: Option<f64>,
     holds: [f64; Kind::ALL.len()],
     status: Option<Status>,
-    /// Interference from something violent lasts until then.
-    static_until: f64,
+    /// The signal stays bad until then, after something violent.
+    bad_signal_until: f64,
     /// When the ship enters the tunnel.
     hyperspace: Option<f64>,
     /// When the ship last dropped at its chosen destination, came close to a
@@ -100,7 +99,7 @@ impl Logic {
         let Some(event) = field(line, "event") else {
             return;
         };
-        self.track_interference(event, line, t);
+        self.track_signal(event, line, t);
         match event {
             "StartJump" => self.jump_until = t + JUMP_TIMEOUT,
             "FSDJump" => self.jump_until = t + 4.0,
@@ -132,15 +131,15 @@ impl Logic {
         }
     }
 
-    fn track_interference(&mut self, event: &str, line: &str, t: f64) {
+    fn track_signal(&mut self, event: &str, line: &str, t: f64) {
         let recent = |when: Option<f64>, secs: f64| when.is_some_and(|w| t - w <= secs);
-        let mut add = |secs: f64| self.static_until = self.static_until.max(t + secs);
+        let mut add = |secs: f64| self.bad_signal_until = self.bad_signal_until.max(t + secs);
         match event {
             "Interdicted" => {
                 self.interdicted = Some(t);
                 add(6.0);
             }
-            "EscapeInterdiction" => self.static_until = t,
+            "EscapeInterdiction" => self.bad_signal_until = t,
             "JetConeDamage" => add(3.0),
             "CockpitBreached" => add(5.0),
             "SystemsShutdown" => add(8.0),
@@ -170,8 +169,7 @@ impl Logic {
         }
     }
 
-    /// How bad the radio signal is, from 0 to 1.
-    pub fn interference(&self, t: f64, cfg: &Config) -> f32 {
+    pub fn signal(&self, t: f64, cfg: &Config) -> Signal {
         let caught = self
             .status
             .as_ref()
@@ -179,12 +177,12 @@ impl Logic {
         let in_tunnel = self
             .hyperspace
             .is_some_and(|start| (start..start + JUMP_TIMEOUT).contains(&t));
-        if cfg.static_danger && (caught || t < self.static_until) {
-            1.0
-        } else if cfg.static_hyperspace && in_tunnel {
-            HYPERSPACE_STATIC
+        if cfg.cut_danger && (caught || t < self.bad_signal_until) {
+            Signal::Bad
+        } else if cfg.cut_hyperspace && in_tunnel {
+            Signal::Weak
         } else {
-            0.0
+            Signal::Clear
         }
     }
 
@@ -394,59 +392,68 @@ mod tests {
         assert_eq!(l.active(11.1, &c), None);
     }
 
-    fn interference(lines: &[(&str, f64)], t: f64) -> f32 {
+    fn signal(lines: &[(&str, f64)], t: f64) -> Signal {
         let (l, c) = run(lines);
-        l.interference(t, &c)
+        l.signal(t, &c)
     }
 
     #[test]
-    fn interdictions_have_static() {
+    fn interdictions_cut_the_music() {
         let (mut l, c) = run(&[]);
-        assert_eq!(l.interference(10.0, &c), 0.0);
+        assert_eq!(l.signal(10.0, &c), Signal::Clear);
         l.set_status(status(FLAG_INTERDICTED, 0, 1.0, "Clean"), 10.0);
-        assert_eq!(l.interference(60.0, &c), 1.0);
+        assert_eq!(l.signal(60.0, &c), Signal::Bad);
         l.set_status(status(0, 0, 1.0, "Clean"), 61.0);
-        assert_eq!(l.interference(61.0, &c), 0.0);
+        assert_eq!(l.signal(61.0, &c), Signal::Clear);
         let caught = (r#"{ "event":"Interdicted" }"#, 10.0);
-        assert_eq!(interference(&[caught], 15.0), 1.0);
+        assert_eq!(signal(&[caught], 15.0), Signal::Bad);
         let escaped = (r#"{ "event":"EscapeInterdiction" }"#, 12.0);
-        assert_eq!(interference(&[caught, escaped], 12.1), 0.0);
+        assert_eq!(signal(&[caught, escaped], 12.1), Signal::Clear);
     }
 
     #[test]
-    fn only_emergency_drops_have_static() {
+    fn only_emergency_drops_cut_the_music() {
         let exit = |body: &str| format!(r#"{{ "event":"SupercruiseExit", "BodyType":"{body}" }}"#);
         let (star, planet) = (exit("Star"), exit("Planet"));
         let arrive = r#"{ "event":"SupercruiseDestinationDrop" }"#;
         let approach = r#"{ "event":"ApproachBody" }"#;
-        assert_eq!(interference(&[(&star, 10.0)], 11.0), 1.0);
-        assert_eq!(interference(&[(&star, 10.0)], 16.0), 0.0);
-        assert_eq!(interference(&[(arrive, 8.0), (&star, 10.0)], 11.0), 0.0);
-        assert_eq!(interference(&[(&exit("Station"), 10.0)], 11.0), 0.0);
-        assert_eq!(interference(&[(&exit("PlanetaryRing"), 10.0)], 11.0), 0.0);
-        assert_eq!(interference(&[(approach, 9.0), (&planet, 10.0)], 11.0), 1.0);
+        assert_eq!(signal(&[(&star, 10.0)], 11.0), Signal::Bad);
+        assert_eq!(signal(&[(&star, 10.0)], 16.0), Signal::Clear);
+        assert_eq!(signal(&[(arrive, 8.0), (&star, 10.0)], 11.0), Signal::Clear);
+        assert_eq!(signal(&[(&exit("Station"), 10.0)], 11.0), Signal::Clear);
+        assert_eq!(
+            signal(&[(&exit("PlanetaryRing"), 10.0)], 11.0),
+            Signal::Clear
+        );
+        assert_eq!(
+            signal(&[(approach, 9.0), (&planet, 10.0)], 11.0),
+            Signal::Bad
+        );
         // Landing: the glide starts a while after coming close.
-        assert_eq!(interference(&[(approach, 9.0), (&planet, 33.0)], 34.0), 0.0);
+        assert_eq!(
+            signal(&[(approach, 9.0), (&planet, 33.0)], 34.0),
+            Signal::Clear
+        );
     }
 
     #[test]
-    fn hyperspace_has_light_static() {
+    fn hyperspace_cuts_a_little() {
         let start = (r#"{ "event":"StartJump", "JumpType":"Hyperspace" }"#, 10.0);
-        assert_eq!(interference(&[start], 14.0), 0.0);
-        assert_eq!(interference(&[start], 16.0), HYPERSPACE_STATIC);
+        assert_eq!(signal(&[start], 14.0), Signal::Clear);
+        assert_eq!(signal(&[start], 16.0), Signal::Weak);
         let end = (r#"{ "event":"FSDJump" }"#, 28.0);
-        assert_eq!(interference(&[start, end], 28.1), 0.0);
+        assert_eq!(signal(&[start, end], 28.1), Signal::Clear);
         let supercruise = r#"{ "event":"StartJump", "JumpType":"Supercruise" }"#;
-        assert_eq!(interference(&[(supercruise, 10.0)], 16.0), 0.0);
+        assert_eq!(signal(&[(supercruise, 10.0)], 16.0), Signal::Clear);
     }
 
     #[test]
-    fn static_can_be_turned_off() {
-        let off = Config::parse("[static]\ndanger = no\nhyperspace = no");
+    fn cutting_can_be_turned_off() {
+        let off = Config::parse("[cutouts]\ndanger = no\nhyperspace = no");
         let (l, _) = run(&[(r#"{ "event":"Interdicted" }"#, 10.0)]);
-        assert_eq!(l.interference(11.0, &off), 0.0);
+        assert_eq!(l.signal(11.0, &off), Signal::Clear);
         let jump = r#"{ "event":"StartJump", "JumpType":"Hyperspace" }"#;
-        assert_eq!(run(&[(jump, 10.0)]).0.interference(16.0, &off), 0.0);
+        assert_eq!(run(&[(jump, 10.0)]).0.signal(16.0, &off), Signal::Clear);
     }
 
     #[test]
