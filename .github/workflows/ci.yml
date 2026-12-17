@@ -9,15 +9,19 @@ on:
 permissions:
   contents: read
 
+env:
+  # The GNU toolchain brings its own linker, so nobody needs Visual Studio.
+  RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+
 # Everything runs on Windows: the app only builds for it.
 jobs:
   lint:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the toolchain from rust-toolchain.toml
+      - name: Install Rust
         shell: bash
-        run: rustup show active-toolchain || rustup toolchain install
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --no-self-update
       - name: Formatting
         run: cargo fmt --check
       - name: Clippy (warnings are errors)
@@ -27,9 +31,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the toolchain from rust-toolchain.toml
+      - name: Install Rust
         shell: bash
-        run: rustup show active-toolchain || rustup toolchain install
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --no-self-update
       - name: Install Inno Setup
         shell: pwsh
         run: |

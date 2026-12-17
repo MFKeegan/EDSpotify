@@ -3,6 +3,8 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+# This one brings its own linker, so Visual Studio is not needed.
+$env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-gnu'
 
 $iscc = "$env:LOCALAPPDATA\Programs", ${env:ProgramFiles(x86)}, $env:ProgramFiles |
     ForEach-Object { "$_\Inno Setup 6\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1

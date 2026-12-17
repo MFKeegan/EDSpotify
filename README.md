@@ -69,9 +69,15 @@ Icons made by [Delapouite](https://delapouite.com), from
 
 ## Building
 
-Needs Rust, with the GNU toolchain that `rust-toolchain.toml` selects, and
-[Inno Setup 6](https://jrsoftware.org/isinfo.php). This runs the tests and
-writes `dist\EDSpotify-Setup-<version>.exe`:
+Needs Rust's GNU toolchain, which brings its own linker, and
+[Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+```
+rustup toolchain install stable-x86_64-pc-windows-gnu --component rustfmt,clippy
+```
+
+This runs the tests and writes `dist\EDSpotify-Setup-<version>.exe`. To run
+`cargo` yourself, set `RUSTUP_TOOLCHAIN` to that toolchain first.
 
 ```
 .\build.ps1
