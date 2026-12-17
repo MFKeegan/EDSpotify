@@ -43,6 +43,13 @@ menu.
 **Edit event list** opens `config.ini`, where you can add any event from Elite's
 journal or change how long each one lasts.
 
+## Updates
+
+Once a day the app asks GitHub for the newest version number and shows a
+notification if there is one. It never downloads or installs anything by itself.
+You can check right away from the tray menu, or turn the daily check off in
+settings.
+
 ## Game music
 
 While Spotify is playing, the app switches on the music mute in Elite's own

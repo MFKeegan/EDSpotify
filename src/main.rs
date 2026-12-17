@@ -11,6 +11,7 @@ mod state;
 mod system;
 mod tools;
 mod tray;
+mod update;
 
 use std::path::{Path, PathBuf};
 use windows::core::{w, GUID, PCWSTR};

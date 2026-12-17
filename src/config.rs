@@ -41,6 +41,7 @@ pub const DEFAULT: &str = include_str!("default_config.ini");
 pub struct Config {
     pub enabled: bool,
     pub mute_game_music: bool,
+    pub check_for_updates: bool,
     /// Empty means the usual place.
     pub journal_dir: String,
     pub stopped_after: f64,
@@ -96,6 +97,7 @@ impl Config {
         Config {
             enabled: flag("general", "enabled"),
             mute_game_music: flag("general", "mute_game_music"),
+            check_for_updates: flag("general", "check_for_updates"),
             journal_dir: lookup(&user, "general", "journal_dir").unwrap_or_default(),
             stopped_after: num("general", "spotify_stopped_after", 1.0, 600.0),
             fade_down: num("general", "fade_down", 0.01, 30.0),

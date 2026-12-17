@@ -35,7 +35,7 @@ type Check = (
     fn(&Config) -> bool,
 );
 
-const CHECKS: [Check; 6] = [
+const CHECKS: [Check; 7] = [
     (
         "general",
         "enabled",
@@ -48,6 +48,12 @@ const CHECKS: [Check; 6] = [
         "Mute Elite's own music while Spotify plays",
         |c| c.mute_game_music,
     ),
+    (
+        "general",
+        "check_for_updates",
+        "Check for updates once a day",
+        |c| c.check_for_updates,
+    ),
     ("enabled", "jump", "Jumps", |c| c.kind_on(Kind::Jump)),
     ("enabled", "combat", "Combat", |c| c.kind_on(Kind::Combat)),
     ("enabled", "alert", "Ship alerts", |c| {
@@ -58,7 +64,7 @@ const CHECKS: [Check; 6] = [
     }),
 ];
 /// Index in CHECKS of the first kind; kinds line up with the first sliders.
-const FIRST_KIND: usize = 2;
+const FIRST_KIND: usize = 3;
 
 struct Slider {
     section: &'static str,
@@ -262,7 +268,7 @@ fn create() -> windows::core::Result<()> {
         let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         let mut r = RECT {
             right: 486 * dpi as i32 / 96,
-            bottom: 476 * dpi as i32 / 96,
+            bottom: 502 * dpi as i32 / 96,
             ..Default::default()
         };
         let _ = AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), dpi);
@@ -308,23 +314,23 @@ fn build(hwnd: HWND, dpi: i32) -> windows::core::Result<Window> {
     for (i, c) in CHECKS[..FIRST_KIND].iter().enumerate() {
         checks.push(l.check(c.2, ID_CHECK + i, 14 + 26 * i as i32, 440)?);
     }
-    let startup = l.check("Start EDSpotify with Windows", ID_STARTUP, 66, 440)?;
+    let startup = l.check("Start EDSpotify with Windows", ID_STARTUP, 92, 440)?;
 
-    l.label("Spotify volume during:", (20, 104, 440, 20))?;
+    l.label("Spotify volume during:", (20, 130, 440, 20))?;
     for (i, c) in CHECKS[FIRST_KIND..].iter().enumerate() {
-        let y = 128 + 30 * i as i32;
+        let y = 154 + 30 * i as i32;
         checks.push(l.check(c.2, ID_CHECK + FIRST_KIND + i, y, 190)?);
         sliders.push(l.slider(&SLIDERS[i], y)?);
     }
-    l.label("Timing:", (20, 262, 440, 20))?;
+    l.label("Timing:", (20, 288, 440, 20))?;
     for (i, s) in SLIDERS[sliders.len()..].iter().enumerate() {
-        let y = 286 + 30 * i as i32;
+        let y = 312 + 30 * i as i32;
         l.label(s.label, (20, y + 3, 196, 20))?;
         sliders.push(l.slider(s, y)?);
     }
-    l.button("Test (3 seconds)", ID_TEST, 20, 428, 124)?;
-    l.button("Edit event list...", ID_FILE, 152, 428, 124)?;
-    l.button("Restore defaults", ID_DEFAULTS, 284, 428, 124)?;
+    l.button("Test (3 seconds)", ID_TEST, 20, 454, 124)?;
+    l.button("Edit event list...", ID_FILE, 152, 454, 124)?;
+    l.button("Restore defaults", ID_DEFAULTS, 284, 454, 124)?;
     Ok(Window {
         hwnd,
         font,

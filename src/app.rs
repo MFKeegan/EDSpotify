@@ -3,7 +3,7 @@ use crate::audio::{self, Audio};
 use crate::config::{self, Config, Kind};
 use crate::journal::{self, Journal};
 use crate::logic::{Fader, Logic};
-use crate::{gamemusic, state::State};
+use crate::{gamemusic, state::State, update::Version};
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -32,6 +32,9 @@ pub struct App {
     next_scan: f64,
     next_status: f64,
     reason: Option<Kind>,
+    next_update_check: f64,
+    /// A newer version, once one has been found.
+    pub update: Option<Version>,
 }
 
 fn unix_now() -> f64 {
@@ -61,6 +64,9 @@ impl App {
             next_scan: 0.0,
             next_status: 0.0,
             reason: None,
+            // Give the network a moment after signing in.
+            next_update_check: unix_now() + 30.0,
+            update: None,
             dir,
         };
         app.load_config();
@@ -181,6 +187,20 @@ impl App {
     fn save_state(&mut self) {
         self.audio.saved_changed = false;
         State::save(&self.dir, self.music_muted, &self.audio.saved);
+    }
+
+    /// True when it is time for the daily update check.
+    pub fn update_due(&mut self) -> bool {
+        let now = unix_now();
+        let due = self.cfg.check_for_updates && now >= self.next_update_check;
+        if due {
+            self.next_update_check = now + 24.0 * 3600.0;
+        }
+        due
+    }
+
+    pub fn retry_update_soon(&mut self) {
+        self.next_update_check = unix_now() + 3600.0;
     }
 
     pub fn test(&mut self) {

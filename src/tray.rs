@@ -2,7 +2,8 @@
 use crate::app::{App, FAST_MS};
 use crate::config::Kind;
 use crate::settings::{self, yes_no};
-use crate::{system, wide, CLASS, MUTEX};
+use crate::update::{self, Outcome, Version};
+use crate::{message, system, wide, CLASS, MUTEX};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use windows::core::{w, PCWSTR};
@@ -15,6 +16,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const WM_TRAY: u32 = WM_APP + 1;
 /// Sent by a second copy, so that starting the app again opens its settings.
 const WM_SETTINGS: u32 = WM_APP + 2;
+/// An update check has finished.
+const WM_UPDATE: u32 = WM_APP + 3;
 const TIMER: usize = 1;
 
 const ID_ENABLED: usize = 1;
@@ -23,6 +26,7 @@ const ID_TEST: usize = 3;
 const ID_SETTINGS: usize = 4;
 const ID_STARTUP: usize = 5;
 const ID_EXIT: usize = 6;
+const ID_UPDATE: usize = 7;
 const ID_KIND: usize = 10;
 
 thread_local! {
@@ -90,9 +94,10 @@ fn show_menu(hwnd: HWND) {
             a.cfg.mute_game_music,
             a.music_error.clone(),
             kinds,
+            a.update,
         )
     });
-    let Some((status, enabled, music, error, kinds)) = info else {
+    let Some((status, enabled, music, error, kinds, newer)) = info else {
         return;
     };
     let startup = system::starts_with_windows();
@@ -129,6 +134,11 @@ fn show_menu(hwnd: HWND) {
         add(MF_ENABLED, ID_TEST, "Test duck (3 seconds)");
         add(MF_ENABLED, ID_SETTINGS, "Settings...");
         add(check(startup), ID_STARTUP, "Start with Windows");
+        let update = match newer {
+            Some(v) => format!("Get version {v}..."),
+            None => "Check for updates".into(),
+        };
+        add(MF_ENABLED, ID_UPDATE, &update);
         add(MF_ENABLED, ID_EXIT, "Exit");
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
@@ -151,6 +161,8 @@ fn show_menu(hwnd: HWND) {
         }
         ID_SETTINGS => settings::open(),
         ID_STARTUP => system::set_start_with_windows(!startup),
+        ID_UPDATE if newer.is_some() => open_release_page(),
+        ID_UPDATE => update::check(hwnd, WM_UPDATE, true),
         ID_EXIT => unsafe {
             let _ = DestroyWindow(hwnd);
         },
@@ -161,6 +173,63 @@ fn show_menu(hwnd: HWND) {
         _ => {}
     }
     settings::refresh();
+}
+
+fn open_release_page() {
+    unsafe { ShellExecuteW(None, w!("open"), update::PAGE, None, None, SW_SHOWNORMAL) };
+}
+
+/// Report an update check. One the user didn't ask for only speaks up when
+/// there is something new.
+fn update_checked(hwnd: HWND, asked: bool, outcome: Outcome) {
+    match outcome {
+        Outcome::Newer(v) => {
+            let known = with_app(|a| a.update.replace(v)).flatten();
+            if asked {
+                let text = format!("EDSpotify {v} is available. Open the download page?");
+                if message(&text, MB_YESNO | MB_ICONINFORMATION) == IDYES {
+                    open_release_page();
+                }
+            } else if known != Some(v) {
+                announce(hwnd, v);
+            }
+        }
+        Outcome::UpToDate if asked => {
+            let text = format!("You have the newest version, {}.", Version::current());
+            message(&text, MB_ICONINFORMATION);
+        }
+        Outcome::Failed if asked => {
+            message(
+                "Could not check for updates. Please try again later.",
+                MB_ICONWARNING,
+            );
+        }
+        Outcome::Failed => drop(with_app(App::retry_update_soon)),
+        Outcome::UpToDate => {}
+    }
+}
+
+/// A Windows notification, held back while a full-screen game is running.
+fn announce(hwnd: HWND, v: Version) {
+    let mut d = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_INFO | NIIF_RESPECT_QUIET_TIME,
+        ..Default::default()
+    };
+    let put = |to: &mut [u16], text: &str| {
+        let room = to.len() - 1;
+        for (to, from) in to[..room].iter_mut().zip(text.encode_utf16()) {
+            *to = from;
+        }
+    };
+    put(&mut d.szInfoTitle, &format!("EDSpotify {v} is available"));
+    put(&mut d.szInfo, "Click here to open the download page.");
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+    }
 }
 
 /// Tick again right away instead of at the end of an idle wait.
@@ -179,13 +248,18 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 unsafe { SetTimer(hwnd, TIMER, ms, None) };
                 update_icon(hwnd, NIM_MODIFY);
             }
+            if with_app(App::update_due) == Some(true) {
+                update::check(hwnd, WM_UPDATE, false);
+            }
         }
         WM_TRAY => match lp.0 as u32 {
             WM_LBUTTONUP => settings::open(),
             WM_RBUTTONUP => show_menu(hwnd),
+            NIN_BALLOONUSERCLICK => open_release_page(),
             _ => {}
         },
         WM_SETTINGS => settings::open(),
+        WM_UPDATE => update_checked(hwnd, wp.0 != 0, Outcome::from_message(lp.0)),
         // Windows is signing out or shutting down.
         WM_ENDSESSION if wp.0 != 0 => unsafe {
             let _ = KillTimer(hwnd, TIMER);
