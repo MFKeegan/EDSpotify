@@ -36,6 +36,7 @@ Name: desktop; Description: "Create a desktop shortcut"; Flags: unchecked
 [Files]
 Source: "target\release\EDSpotify.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "src\default_config.ini"; DestDir: "{app}"; DestName: "config.ini"; Flags: onlyifdoesntexist
 
 [Icons]

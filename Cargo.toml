@@ -2,6 +2,7 @@
 name = "edspotify"
 version = "0.2.0"
 edition = "2021"
+license = "MIT"
 description = "Ducks Spotify while things are happening in Elite Dangerous"
 
 [[bin]]
