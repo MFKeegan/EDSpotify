@@ -2,7 +2,7 @@
 use crate::audio::{self, Audio};
 use crate::config::{Config, Kind};
 use crate::journal;
-use crate::logic::{timestamp, Logic, LoudDetector};
+use crate::logic::{timestamp, Logic};
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 /// Status.json has no history, so FSD charging is not included.
 pub fn replay(path: &Path) {
     const STEP: f64 = 0.5;
+    const KINDS: usize = Kind::ALL.len();
     let cfg = Config::parse("");
     let files = if path.is_dir() {
         journal::files(path)
@@ -18,7 +19,7 @@ pub fn replay(path: &Path) {
         vec![path.to_path_buf()]
     };
     let mut total = 0.0;
-    let (mut ducked, mut count, mut longest) = ([0.0f64; 5], [0u32; 5], [0.0f64; 5]);
+    let (mut ducked, mut count, mut longest) = ([0.0f64; KINDS], [0u32; KINDS], [0.0f64; KINDS]);
     for f in &files {
         let bytes = fs::read(f).unwrap_or_default();
         let mut logic = Logic::default();
@@ -61,34 +62,18 @@ pub fn replay(path: &Path) {
     println!("ducked {share:.1}% of the time");
 }
 
-/// Print both programs' levels twice a second.
+/// Print Spotify's level and volume twice a second.
 pub fn meter(secs: f64) -> windows::core::Result<()> {
     let mut audio = Audio::new(Default::default())?;
-    let cfg = Config::parse("");
-    let mut loud = LoudDetector::default();
     let start = Instant::now();
-    let (mut spotify, mut game, mut hits) = (0.0f32, 0.0f32, 0);
-    for i in 1.. {
-        if start.elapsed().as_secs_f64() > secs {
-            break;
+    while start.elapsed().as_secs_f64() < secs {
+        audio.refresh(&audio::find_programs().0);
+        let mut peak = 0.0f32;
+        for _ in 0..10 {
+            peak = peak.max(audio.spotify_peak());
+            std::thread::sleep(Duration::from_millis(50));
         }
-        if i % 40 == 1 {
-            let (a, b) = audio::pids();
-            audio.refresh(&a, &b);
-        }
-        spotify = spotify.max(audio.spotify_peak());
-        let peak = audio.game_peak();
-        game = game.max(peak);
-        hits += loud.update(peak, 0.05, cfg.threshold_db, cfg.floor_db) as u32;
-        if i % 10 == 0 {
-            println!(
-                "{:6.1}s  spotify {spotify:.3} (volume {:?})  game {game:.3}  loud {hits}/10",
-                start.elapsed().as_secs_f64(),
-                audio.spotify_volume()
-            );
-            (spotify, game, hits) = (0.0, 0.0, 0);
-        }
-        std::thread::sleep(Duration::from_millis(50));
+        println!("spotify {peak:.3} (volume {:?})", audio.spotify_volume());
     }
     Ok(())
 }

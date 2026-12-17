@@ -6,10 +6,12 @@ mod config;
 mod gamemusic;
 mod journal;
 mod logic;
+mod settings;
 mod state;
 mod system;
 mod tools;
 mod tray;
+mod update;
 
 use std::path::{Path, PathBuf};
 use windows::core::{w, GUID, PCWSTR};
@@ -17,8 +19,18 @@ use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMEN
 use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub const CLASS: PCWSTR = w!("EDSpotifyTray");
-pub const MUTEX: PCWSTR = w!("EDSpotify-single-instance");
+// Debug builds use their own names, so they can run beside an installed copy.
+const DEV: bool = cfg!(debug_assertions);
+pub const CLASS: PCWSTR = if DEV {
+    w!("EDSpotifyTrayDev")
+} else {
+    w!("EDSpotifyTray")
+};
+pub const MUTEX: PCWSTR = if DEV {
+    w!("EDSpotify-dev")
+} else {
+    w!("EDSpotify-single-instance")
+};
 
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()

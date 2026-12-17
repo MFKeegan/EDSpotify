@@ -7,9 +7,9 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 
-/// Process ids of every running copy of Spotify and of Elite.
-pub fn pids() -> (HashSet<u32>, HashSet<u32>) {
-    let (mut spotify, mut game) = (HashSet::new(), HashSet::new());
+/// Process ids of Spotify, and whether Elite is running.
+pub fn find_programs() -> (HashSet<u32>, bool) {
+    let (mut spotify, mut game) = (HashSet::new(), false);
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return (spotify, game);
@@ -25,7 +25,7 @@ pub fn pids() -> (HashSet<u32>, HashSet<u32>) {
             if name.eq_ignore_ascii_case("Spotify.exe") {
                 spotify.insert(e.th32ProcessID);
             } else if name.eq_ignore_ascii_case("EliteDangerous64.exe") {
-                game.insert(e.th32ProcessID);
+                game = true;
             }
             more = Process32NextW(snap, &mut e).is_ok();
         }
@@ -48,7 +48,6 @@ struct Session {
 pub struct Audio {
     devices: IMMDeviceEnumerator,
     spotify: Vec<Session>,
-    game: Vec<IAudioMeterInformation>,
     gain: f32,
     /// Original volumes of sessions we have turned down, by session id. Kept on
     /// disk so a crash can't leave Spotify quiet.
@@ -67,27 +66,20 @@ impl Audio {
         Ok(Audio {
             devices: unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)? },
             spotify: vec![],
-            game: vec![],
             gain: 1.0,
             saved,
             saved_changed: false,
         })
     }
 
-    pub fn refresh(&mut self, spotify: &HashSet<u32>, game: &HashSet<u32>) {
+    pub fn refresh(&mut self, spotify: &HashSet<u32>) {
         let mut old = std::mem::take(&mut self.spotify);
-        self.game.clear();
-        if !spotify.is_empty() || !game.is_empty() {
-            let _ = self.scan(spotify, game, &mut old);
+        if !spotify.is_empty() {
+            let _ = self.scan(spotify, &mut old);
         }
     }
 
-    fn scan(
-        &mut self,
-        spotify: &HashSet<u32>,
-        game: &HashSet<u32>,
-        old: &mut Vec<Session>,
-    ) -> Result<()> {
+    fn scan(&mut self, spotify: &HashSet<u32>, old: &mut Vec<Session>) -> Result<()> {
         unsafe {
             let devices = self
                 .devices
@@ -105,9 +97,7 @@ impl Audio {
                         .and_then(|s| s.cast::<IAudioSessionControl2>());
                     let Ok(s) = session else { continue };
                     let pid = s.GetProcessId().unwrap_or(0);
-                    if game.contains(&pid) {
-                        self.game.extend(s.cast::<IAudioMeterInformation>());
-                    } else if spotify.contains(&pid) {
+                    if spotify.contains(&pid) {
                         let _ = self.add_spotify(&s, old);
                     }
                 }
@@ -148,11 +138,10 @@ impl Audio {
     }
 
     pub fn spotify_peak(&self) -> f32 {
-        peak(self.spotify.iter().map(|s| &s.meter))
-    }
-
-    pub fn game_peak(&self) -> f32 {
-        peak(self.game.iter())
+        self.spotify
+            .iter()
+            .filter_map(|s| unsafe { s.meter.GetPeakValue().ok() })
+            .fold(0.0, f32::max)
     }
 
     pub fn spotify_volume(&self) -> Vec<f32> {
@@ -196,10 +185,4 @@ impl Audio {
             }
         }
     }
-}
-
-fn peak<'a>(meters: impl Iterator<Item = &'a IAudioMeterInformation>) -> f32 {
-    meters
-        .filter_map(|m| unsafe { m.GetPeakValue().ok() })
-        .fold(0.0, f32::max)
 }
