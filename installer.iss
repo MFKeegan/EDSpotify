@@ -23,7 +23,7 @@ WizardSmallImageFile=assets\wizard.bmp
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\EDSpotify.exe
 OutputDir=dist
-OutputBaseFilename=EDSpotify-Setup
+OutputBaseFilename=EDSpotify-Setup-{#Version}
 Compression=lzma2/max
 SolidCompression=yes
 ; PrepareToInstall below closes the app properly instead.

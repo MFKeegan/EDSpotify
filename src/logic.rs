@@ -26,7 +26,9 @@ impl Logic {
     }
 
     pub fn journal_line(&mut self, line: &str, t: f64, cfg: &Config) {
-        let Some(event) = field(line, "event") else { return };
+        let Some(event) = field(line, "event") else {
+            return;
+        };
         match event {
             "StartJump" => self.jump_until = t + JUMP_TIMEOUT,
             "FSDJump" => self.jump_until = t + 4.0,
@@ -112,7 +114,11 @@ pub struct Fader {
 
 impl Fader {
     pub fn new() -> Fader {
-        Fader { gain: 1.0, release_at: 0.0, held: 1.0 }
+        Fader {
+            gain: 1.0,
+            release_at: 0.0,
+            held: 1.0,
+        }
     }
 
     pub fn step(&mut self, want: Option<f32>, t: f64, dt: f64, cfg: &Config) -> f32 {
@@ -146,7 +152,9 @@ pub fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 pub fn number(text: &str, key: &str) -> Option<u64> {
     let pat = format!("\"{key}\":");
     let rest = text[text.find(&pat)? + pat.len()..].trim_start();
-    let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
     rest[..end].parse().ok()
 }
 
@@ -220,7 +228,10 @@ mod tests {
         assert_eq!(ts("1970-01-01T00:00:00Z"), Some(0.0));
         assert_eq!(ts("2000-03-01T00:00:00Z"), Some(951868800.0));
         assert_eq!(ts("2024-02-29T12:00:00Z"), Some(1709208000.0));
-        assert_eq!(number(r#"{ "Flags":150994968, "Flags2":1 }"#, "Flags"), Some(150994968));
+        assert_eq!(
+            number(r#"{ "Flags":150994968, "Flags2":1 }"#, "Flags"),
+            Some(150994968)
+        );
     }
 
     #[test]

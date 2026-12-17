@@ -70,7 +70,10 @@ fn main() {
         None => tray::run(here).map_err(|e| e.to_string()),
     };
     if let Err(e) = result {
-        message(&format!("EDSpotify could not continue.\n\n{e}"), MB_ICONERROR);
+        message(
+            &format!("EDSpotify could not continue.\n\n{e}"),
+            MB_ICONERROR,
+        );
         std::process::exit(1);
     }
 }

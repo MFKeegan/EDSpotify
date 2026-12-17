@@ -97,7 +97,10 @@ mod tests {
         let mut ours = false;
         sync(&d, &d, true, &mut ours).unwrap();
         sync(&d, &d, false, &mut ours).unwrap();
-        assert_eq!(fs::read_to_string(d.join("Custom.4.5.audio")).unwrap(), muted);
+        assert_eq!(
+            fs::read_to_string(d.join("Custom.4.5.audio")).unwrap(),
+            muted
+        );
         fs::remove_dir_all(&d).unwrap();
     }
 }

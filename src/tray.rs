@@ -81,9 +81,17 @@ fn update_icon(hwnd: HWND, action: NOTIFY_ICON_MESSAGE) {
 fn show_menu(hwnd: HWND) {
     let info = with_app(|a| {
         let kinds = Kind::ALL.map(|k| a.cfg.kind_on(k));
-        (a.status(), a.cfg.enabled, a.cfg.mute_game_music, a.music_error.clone(), kinds)
+        (
+            a.status(),
+            a.cfg.enabled,
+            a.cfg.mute_game_music,
+            a.music_error.clone(),
+            kinds,
+        )
     });
-    let Some((status, enabled, music, error, kinds)) = info else { return };
+    let Some((status, enabled, music, error, kinds)) = info else {
+        return;
+    };
     let startup = system::starts_with_windows();
     // The app must not be borrowed while the menu is open, because ticks keep
     // arriving from inside TrackPopupMenu.
@@ -101,10 +109,18 @@ fn show_menu(hwnd: HWND) {
         }
         separator();
         add(check(enabled), ID_ENABLED, "Enabled");
-        add(check(music), ID_MUSIC, "Mute game music while Spotify plays");
+        add(
+            check(music),
+            ID_MUSIC,
+            "Mute game music while Spotify plays",
+        );
         separator();
         for (i, k) in Kind::ALL.into_iter().enumerate() {
-            add(check(kinds[i]), ID_KIND + i, &format!("Duck for: {}", k.label()));
+            add(
+                check(kinds[i]),
+                ID_KIND + i,
+                &format!("Duck for: {}", k.label()),
+            );
         }
         separator();
         add(MF_ENABLED, ID_TEST, "Test duck (3 seconds)");

@@ -24,7 +24,9 @@ pub fn default_dir() -> PathBuf {
 /// All journals, oldest first. Sorted by time because the naming scheme changed
 /// over the years and no longer sorts by itself.
 pub fn files(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else { return vec![] };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return vec![];
+    };
     let mut v: Vec<_> = entries
         .flatten()
         .filter(|e| {
@@ -39,12 +41,19 @@ pub fn files(dir: &Path) -> Vec<PathBuf> {
 
 impl Journal {
     pub fn new(dir: PathBuf) -> Journal {
-        Journal { dir, current: None, partial: vec![], status_time: None }
+        Journal {
+            dir,
+            current: None,
+            partial: vec![],
+            status_time: None,
+        }
     }
 
     /// Switch to a newer journal if the game has started one.
     pub fn find_newest(&mut self) {
-        let Some(path) = files(&self.dir).pop() else { return };
+        let Some(path) = files(&self.dir).pop() else {
+            return;
+        };
         if self.current.as_ref().is_some_and(|(p, _)| *p == path) {
             return;
         }
@@ -55,13 +64,17 @@ impl Journal {
     }
 
     pub fn poll(&mut self, logic: &mut Logic, now: f64, cfg: &Config) {
-        let Some((_, file)) = &mut self.current else { return };
+        let Some((_, file)) = &mut self.current else {
+            return;
+        };
         let before = self.partial.len();
         let _ = file.read_to_end(&mut self.partial);
         if self.partial.len() == before {
             return;
         }
-        let Some(end) = self.partial.iter().rposition(|&b| b == b'\n') else { return };
+        let Some(end) = self.partial.iter().rposition(|&b| b == b'\n') else {
+            return;
+        };
         let text = String::from_utf8_lossy(&self.partial[..end]).into_owned();
         self.partial.drain(..=end);
         for line in text.lines() {
@@ -80,7 +93,9 @@ impl Journal {
             return;
         }
         // The game can be halfway through a write; if so, the next poll retries.
-        let Ok(text) = fs::read_to_string(&path) else { return };
+        let Ok(text) = fs::read_to_string(&path) else {
+            return;
+        };
         if !text.trim_end().ends_with('}') {
             return;
         }

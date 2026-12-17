@@ -65,7 +65,10 @@ fn object_file(types: &Resources) -> Vec<u8> {
             langs.extend(dir(1));
             let entry = (entries_at + entries.len()) as u32;
             put(&mut langs, &[0x409, entry]);
-            put(&mut entries, &[(data_at + data.len()) as u32, bytes.len() as u32, 0, 0]);
+            put(
+                &mut entries,
+                &[(data_at + data.len()) as u32, bytes.len() as u32, 0, 0],
+            );
             // The data address is only known at link time: symbol 0, ADDR32NB.
             put(&mut relocs, &[entry, 0]);
             relocs.extend(3u16.to_le_bytes());
@@ -83,7 +86,17 @@ fn object_file(types: &Resources) -> Vec<u8> {
     o.extend(1u16.to_le_bytes()); // one section
     put(&mut o, &[0, symbols_at as u32, 1, 0]);
     o.extend(b".rsrc\0\0\0");
-    put(&mut o, &[0, 0, section.len() as u32, HEADERS as u32, relocs_at as u32, 0]);
+    put(
+        &mut o,
+        &[
+            0,
+            0,
+            section.len() as u32,
+            HEADERS as u32,
+            relocs_at as u32,
+            0,
+        ],
+    );
     o.extend((count as u16).to_le_bytes());
     o.extend(0u16.to_le_bytes());
     put(&mut o, &[0x4030_0040]); // readable initialised data, 4-byte aligned

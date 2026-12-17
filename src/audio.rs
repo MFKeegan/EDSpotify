@@ -89,7 +89,9 @@ impl Audio {
         old: &mut Vec<Session>,
     ) -> Result<()> {
         unsafe {
-            let devices = self.devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+            let devices = self
+                .devices
+                .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
             for d in 0..devices.GetCount()? {
                 // One misbehaving device must not hide the others.
                 let sessions = devices
@@ -154,7 +156,10 @@ impl Audio {
     }
 
     pub fn spotify_volume(&self) -> Vec<f32> {
-        self.spotify.iter().filter_map(|s| unsafe { s.volume.GetMasterVolume().ok() }).collect()
+        self.spotify
+            .iter()
+            .filter_map(|s| unsafe { s.volume.GetMasterVolume().ok() })
+            .collect()
     }
 
     /// Set Spotify to `gain` times the user's own volume.
@@ -164,7 +169,9 @@ impl Audio {
             if gain >= 1.0 && s.base.is_none() {
                 continue;
             }
-            let Ok(current) = (unsafe { s.volume.GetMasterVolume() }) else { continue };
+            let Ok(current) = (unsafe { s.volume.GetMasterVolume() }) else {
+                continue;
+            };
             let base = match s.base {
                 None => current,
                 // The user moved the slider while we were ducking: respect it.
@@ -192,5 +199,7 @@ impl Audio {
 }
 
 fn peak<'a>(meters: impl Iterator<Item = &'a IAudioMeterInformation>) -> f32 {
-    meters.filter_map(|m| unsafe { m.GetPeakValue().ok() }).fold(0.0, f32::max)
+    meters
+        .filter_map(|m| unsafe { m.GetPeakValue().ok() })
+        .fold(0.0, f32::max)
 }

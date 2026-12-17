@@ -12,7 +12,11 @@ use std::time::{Duration, Instant};
 pub fn replay(path: &Path) {
     const STEP: f64 = 0.5;
     let cfg = Config::parse("");
-    let files = if path.is_dir() { journal::files(path) } else { vec![path.to_path_buf()] };
+    let files = if path.is_dir() {
+        journal::files(path)
+    } else {
+        vec![path.to_path_buf()]
+    };
     let mut total = 0.0;
     let (mut ducked, mut count, mut longest) = ([0.0f64; 5], [0u32; 5], [0.0f64; 5]);
     for f in &files {

@@ -7,7 +7,8 @@ and uses the normal Windows volume mixer.
 
 ## Install
 
-Run `EDSpotify-Setup.exe`. It installs for your user only, so there is no
+Download `EDSpotify-Setup-<version>.exe` from
+[Releases](https://github.com/MFKeegan/EDSpotify/releases) and run it. It installs for your user only, so there is no
 administrator prompt, and offers to start EDSpotify with Windows. Everything the
 app keeps lives in one folder, `%LOCALAPPDATA%\Programs\EDSpotify` unless you
 pick another:
@@ -56,7 +57,7 @@ Icons made by [Delapouite](https://delapouite.com), from
 
 Needs Rust, with the GNU toolchain that `rust-toolchain.toml` selects, and
 [Inno Setup 6](https://jrsoftware.org/isinfo.php). This runs the tests and
-writes `dist\EDSpotify-Setup.exe`:
+writes `dist\EDSpotify-Setup-<version>.exe`:
 
 ```
 .\build.ps1
@@ -68,3 +69,11 @@ Two commands help with tuning. Both print text, so pipe them to see it:
 EDSpotify.exe --replay | more      what your old journals would have triggered
 EDSpotify.exe --meter 30 | more    live Spotify and game levels
 ```
+
+## Changes and releases
+
+Changes to `main` go through a pull request. CI checks formatting and lints,
+runs the tests, then builds the installer and tries it out.
+
+To release, raise `version` in `Cargo.toml`, merge that, and push a matching tag
+such as `v0.2.0`. CI then publishes a GitHub release with the installer.

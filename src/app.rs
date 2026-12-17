@@ -36,7 +36,9 @@ pub struct App {
 }
 
 fn unix_now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 impl App {
@@ -115,7 +117,10 @@ impl App {
                 self.journal.poll_status(&mut self.logic);
             }
             let peak = self.audio.game_peak();
-            if self.loud.update(peak, dt as f32, self.cfg.threshold_db, self.cfg.floor_db) {
+            if self
+                .loud
+                .update(peak, dt as f32, self.cfg.threshold_db, self.cfg.floor_db)
+            {
                 self.logic.hold(Kind::Loud, now + 1.5);
             }
             if self.cfg.enabled {
@@ -123,8 +128,14 @@ impl App {
             }
         }
         let testing = now < self.test_until;
-        let kind = if testing { Some(Kind::Jump) } else { self.reason };
-        let gain = self.fader.step(kind.map(|k| self.cfg.level(k)), now, dt, &self.cfg);
+        let kind = if testing {
+            Some(Kind::Jump)
+        } else {
+            self.reason
+        };
+        let gain = self
+            .fader
+            .step(kind.map(|k| self.cfg.level(k)), now, dt, &self.cfg);
         self.audio.set_gain(gain);
 
         self.sync_game_music();

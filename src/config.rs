@@ -10,7 +10,13 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Jump, Kind::Combat, Kind::Alert, Kind::Docking, Kind::Loud];
+    pub const ALL: [Kind; 5] = [
+        Kind::Jump,
+        Kind::Combat,
+        Kind::Alert,
+        Kind::Docking,
+        Kind::Loud,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -33,7 +39,9 @@ impl Kind {
     }
 
     fn parse(s: &str) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|k| k.key().eq_ignore_ascii_case(s.trim()))
+        Kind::ALL
+            .into_iter()
+            .find(|k| k.key().eq_ignore_ascii_case(s.trim()))
     }
 }
 
@@ -72,12 +80,21 @@ impl Config {
                 .clamp(lo, hi)
         };
         let flag = |s: &str, k: &str| {
-            let v = lookup(&user, s, k).or_else(|| lookup(&defaults, s, k)).unwrap_or_default();
-            !matches!(v.to_ascii_lowercase().as_str(), "no" | "off" | "false" | "0")
+            let v = lookup(&user, s, k)
+                .or_else(|| lookup(&defaults, s, k))
+                .unwrap_or_default();
+            !matches!(
+                v.to_ascii_lowercase().as_str(),
+                "no" | "off" | "false" | "0"
+            )
         };
         // Deleting an event line turns it off, so the default events only apply
         // when the whole section is missing.
-        let source = if user.keys().any(|(s, _)| s == "events") { &user } else { &defaults };
+        let source = if user.keys().any(|(s, _)| s == "events") {
+            &user
+        } else {
+            &defaults
+        };
         let events = source
             .iter()
             .filter(|((s, _), _)| s == "events")
@@ -113,7 +130,13 @@ impl Config {
 }
 
 fn section_name(line: &str) -> Option<String> {
-    Some(line.trim().strip_prefix('[')?.strip_suffix(']')?.trim().to_ascii_lowercase())
+    Some(
+        line.trim()
+            .strip_prefix('[')?
+            .strip_suffix(']')?
+            .trim()
+            .to_ascii_lowercase(),
+    )
 }
 
 fn read_ini(text: &str) -> Ini {
@@ -126,7 +149,10 @@ fn read_ini(text: &str) -> Ini {
         if let Some(s) = section_name(line) {
             section = s;
         } else if let Some((k, v)) = line.split_once('=') {
-            out.insert((section.clone(), k.trim().to_string()), v.trim().to_string());
+            out.insert(
+                (section.clone(), k.trim().to_string()),
+                v.trim().to_string(),
+            );
         }
     }
     out
@@ -136,7 +162,9 @@ fn read_ini(text: &str) -> Ini {
 pub fn set_value(text: &str, section: &str, key: &str, value: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let new = format!("{key} = {value}");
-    let start = lines.iter().position(|l| section_name(l).as_deref() == Some(section));
+    let start = lines
+        .iter()
+        .position(|l| section_name(l).as_deref() == Some(section));
     if let Some(start) = start {
         let body = start + 1;
         let end = lines[body..]
@@ -179,7 +207,10 @@ mod tests {
 
     #[test]
     fn removed_events_stay_removed() {
-        assert_eq!(Config::parse("[events]\nDocked = docking, 3").events.len(), 1);
+        assert_eq!(
+            Config::parse("[events]\nDocked = docking, 3").events.len(),
+            1
+        );
     }
 
     #[test]

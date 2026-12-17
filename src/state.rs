@@ -12,7 +12,10 @@ pub struct State {
 impl State {
     pub fn load(dir: &Path) -> State {
         let mut s = State::default();
-        for line in fs::read_to_string(dir.join("state.txt")).unwrap_or_default().lines() {
+        for line in fs::read_to_string(dir.join("state.txt"))
+            .unwrap_or_default()
+            .lines()
+        {
             let mut parts = line.splitn(3, '\t');
             match (parts.next(), parts.next(), parts.next()) {
                 (Some("music_muted"), Some("1"), _) => s.music_muted = true,

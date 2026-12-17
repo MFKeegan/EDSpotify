@@ -1,4 +1,4 @@
-# Tests and builds the app, then packs dist\EDSpotify-Setup.exe.
+# Tests and builds the app, then packs dist\EDSpotify-Setup-<version>.exe.
 # Needs Rust (rustup) and Inno Setup 6.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -8,12 +8,12 @@ $iscc = "$env:LOCALAPPDATA\Programs", ${env:ProgramFiles(x86)}, $env:ProgramFile
     ForEach-Object { "$_\Inno Setup 6\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 was not found. Get it from https://jrsoftware.org/isdl.php' }
 
-cargo test
+cargo test --locked
 if ($LASTEXITCODE) { throw 'Tests failed' }
-cargo build --release
+cargo build --locked --release
 if ($LASTEXITCODE) { throw 'Build failed' }
 
 $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(.+?)"').Groups[1].Value
 & $iscc /Qp "/DVersion=$version" installer.iss
 if ($LASTEXITCODE) { throw 'Installer failed' }
-Get-Item dist\EDSpotify-Setup.exe | Select-Object Name, Length
+Get-Item "dist\EDSpotify-Setup-$version.exe" | Select-Object Name, Length

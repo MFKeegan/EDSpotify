@@ -20,7 +20,9 @@ pub fn starts_with_windows() -> bool {
 }
 
 pub fn set_start_with_windows(on: bool) {
-    let (Some(link), Ok(exe)) = (startup_link(), std::env::current_exe()) else { return };
+    let (Some(link), Ok(exe)) = (startup_link(), std::env::current_exe()) else {
+        return;
+    };
     if on {
         let _ = create_link(&link, &exe);
     } else {
@@ -37,7 +39,8 @@ fn create_link(link: &Path, exe: &Path) -> Result<()> {
         s.SetPath(PCWSTR(exe_w.as_ptr()))?;
         s.SetWorkingDirectory(PCWSTR(dir_w.as_ptr()))?;
         s.SetDescription(w!("Ducks Spotify while things happen in Elite Dangerous"))?;
-        s.cast::<IPersistFile>()?.Save(PCWSTR(link_w.as_ptr()), true)
+        s.cast::<IPersistFile>()?
+            .Save(PCWSTR(link_w.as_ptr()), true)
     }
 }
 
@@ -47,7 +50,9 @@ pub fn quit_running() {
     for _ in 0..50 {
         unsafe {
             // The mutex lives exactly as long as the process.
-            let Ok(mutex) = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, MUTEX) else { return };
+            let Ok(mutex) = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, MUTEX) else {
+                return;
+            };
             let _ = CloseHandle(mutex);
             if let Ok(h) = FindWindowW(CLASS, None) {
                 let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -61,7 +66,12 @@ pub fn quit_running() {
 pub fn clean_up(dir: &Path) {
     quit_running();
     let mut state = State::load(dir);
-    let _ = gamemusic::sync(&gamemusic::settings_dir(), dir, false, &mut state.music_muted);
+    let _ = gamemusic::sync(
+        &gamemusic::settings_dir(),
+        dir,
+        false,
+        &mut state.music_muted,
+    );
     if !state.volumes.is_empty() {
         // Finding a session again is what restores its saved volume.
         if let Ok(mut a) = audio::Audio::new(state.volumes) {
