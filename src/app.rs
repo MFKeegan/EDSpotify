@@ -1,0 +1,210 @@
+//! Ties the game, the mixer and the settings together, one tick at a time.
+use crate::audio::{self, Audio};
+use crate::config::{self, Config, Kind};
+use crate::journal::{self, Journal};
+use crate::logic::{Fader, Logic, LoudDetector};
+use crate::{gamemusic, state::State};
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+pub const FAST_MS: u32 = 50;
+/// With no game running there is nothing to react to quickly.
+const IDLE_MS: u32 = 1000;
+
+pub struct App {
+    pub dir: PathBuf,
+    pub cfg: Config,
+    cfg_time: Option<SystemTime>,
+    audio: Audio,
+    journal: Journal,
+    logic: Logic,
+    loud: LoudDetector,
+    fader: Fader,
+    game_running: bool,
+    spotify_playing: bool,
+    last_sound: f64,
+    music_muted: bool,
+    /// The (wanted mute, game running) the settings file was last synced for.
+    music_synced: Option<(bool, bool)>,
+    pub music_error: Option<String>,
+    test_until: f64,
+    last_tick: Instant,
+    next_scan: f64,
+    next_status: f64,
+    reason: Option<Kind>,
+}
+
+fn unix_now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
+impl App {
+    pub fn new(dir: PathBuf) -> windows::core::Result<App> {
+        let state = State::load(&dir);
+        let mut app = App {
+            cfg: Config::parse(""),
+            cfg_time: None,
+            audio: Audio::new(state.volumes)?,
+            journal: Journal::new(PathBuf::new()),
+            logic: Logic::default(),
+            loud: LoudDetector::default(),
+            fader: Fader::new(),
+            game_running: false,
+            spotify_playing: false,
+            last_sound: f64::MIN,
+            music_muted: state.music_muted,
+            music_synced: None,
+            music_error: None,
+            test_until: 0.0,
+            last_tick: Instant::now(),
+            next_scan: 0.0,
+            next_status: 0.0,
+            reason: None,
+            dir,
+        };
+        app.load_config();
+        let dir = match app.cfg.journal_dir.as_str() {
+            "" => journal::default_dir(),
+            custom => PathBuf::from(custom),
+        };
+        app.journal = Journal::new(dir);
+        Ok(app)
+    }
+
+    fn load_config(&mut self) {
+        let path = self.dir.join("config.ini");
+        let time = fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if time != self.cfg_time {
+            self.cfg = Config::parse(&fs::read_to_string(&path).unwrap_or_default());
+            self.cfg_time = time;
+        }
+    }
+
+    pub fn change_config(&mut self, section: &str, key: &str, on: bool) {
+        let path = self.dir.join("config.ini");
+        let text = fs::read_to_string(&path).unwrap_or_else(|_| config::DEFAULT.into());
+        let text = config::set_value(&text, section, key, if on { "yes" } else { "no" });
+        let _ = fs::write(&path, &text);
+        self.cfg = Config::parse(&text);
+        self.cfg_time = fs::metadata(&path).and_then(|m| m.modified()).ok();
+    }
+
+    /// One step. Returns how many milliseconds to wait until the next one.
+    pub fn tick(&mut self) -> u32 {
+        let now = unix_now();
+        let dt = self.last_tick.elapsed().as_secs_f64().min(0.2);
+        self.last_tick = Instant::now();
+
+        if now >= self.next_scan {
+            self.next_scan = now + 2.0;
+            self.scan();
+        }
+
+        // Fully ducked Spotify may read as silent, so don't judge it then.
+        if self.audio.spotify_peak() > 0.0005 || (self.spotify_playing && self.fader.gain < 0.05) {
+            self.last_sound = now;
+        }
+        self.spotify_playing = now - self.last_sound < self.cfg.stopped_after;
+
+        self.reason = None;
+        if self.game_running {
+            self.journal.poll(&mut self.logic, now, &self.cfg);
+            if now >= self.next_status {
+                self.next_status = now + 0.25;
+                self.journal.poll_status(&mut self.logic);
+            }
+            let peak = self.audio.game_peak();
+            if self.loud.update(peak, dt as f32, self.cfg.threshold_db, self.cfg.floor_db) {
+                self.logic.hold(Kind::Loud, now + 1.5);
+            }
+            if self.cfg.enabled {
+                self.reason = self.logic.active(now, &self.cfg);
+            }
+        }
+        let testing = now < self.test_until;
+        let kind = if testing { Some(Kind::Jump) } else { self.reason };
+        let gain = self.fader.step(kind.map(|k| self.cfg.level(k)), now, dt, &self.cfg);
+        self.audio.set_gain(gain);
+
+        self.sync_game_music();
+        if self.audio.saved_changed {
+            self.save_state();
+        }
+        if self.game_running || testing || gain < 1.0 {
+            FAST_MS
+        } else {
+            IDLE_MS
+        }
+    }
+
+    /// The slower checks: settings, which programs run, which journal is newest.
+    fn scan(&mut self) {
+        self.load_config();
+        let (spotify, game) = audio::pids();
+        self.audio.refresh(&spotify, &game);
+        let running = !game.is_empty();
+        if self.game_running && !running {
+            self.logic.reset();
+            self.loud = LoudDetector::default();
+        }
+        self.game_running = running;
+        if running {
+            self.journal.find_newest();
+        }
+    }
+
+    fn sync_game_music(&mut self) {
+        let mute = self.cfg.enabled && self.cfg.mute_game_music && self.spotify_playing;
+        // The game can rewrite its settings from memory, so check again whenever
+        // it starts or stops as well as when Spotify does.
+        let wanted = Some((mute, self.game_running));
+        if self.music_synced != wanted {
+            self.music_synced = wanted;
+            self.set_game_music(mute);
+        }
+    }
+
+    fn set_game_music(&mut self, mute: bool) {
+        let before = self.music_muted;
+        let dir = gamemusic::settings_dir();
+        self.music_error = gamemusic::sync(&dir, &self.dir, mute, &mut self.music_muted).err();
+        if self.music_muted != before {
+            self.save_state();
+        }
+    }
+
+    fn save_state(&mut self) {
+        self.audio.saved_changed = false;
+        State::save(&self.dir, self.music_muted, &self.audio.saved);
+    }
+
+    pub fn test(&mut self) {
+        self.test_until = unix_now() + 3.0;
+    }
+
+    pub fn ducking(&self) -> bool {
+        self.fader.gain < 1.0
+    }
+
+    /// Put everything back the way we found it.
+    pub fn shut_down(&mut self) {
+        self.audio.set_gain(1.0);
+        self.set_game_music(false);
+        self.save_state();
+    }
+
+    pub fn status(&self) -> String {
+        if !self.cfg.enabled {
+            "Off".into()
+        } else if let Some(k) = self.reason {
+            format!("Ducking: {}", k.label())
+        } else if !self.game_running {
+            "Waiting for Elite Dangerous".into()
+        } else if !self.spotify_playing {
+            "Spotify is not playing".into()
+        } else {
+            "Listening".into()
+        }
+    }
+}

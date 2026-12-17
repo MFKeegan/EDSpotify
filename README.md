@@ -1,0 +1,70 @@
+# EDSpotify
+
+Turns Spotify down while things are happening in Elite Dangerous, then fades it
+back up. One small Windows tray app, with no Spotify login and no contact with
+the game process: it reads the journal files Elite writes for tools like this
+and uses the normal Windows volume mixer.
+
+## Install
+
+Run `EDSpotify-Setup.exe`. It installs for your user only, so there is no
+administrator prompt, and offers to start EDSpotify with Windows. Everything the
+app keeps lives in one folder, `%LOCALAPPDATA%\Programs\EDSpotify` unless you
+pick another:
+
+| File | What it is |
+| --- | --- |
+| `EDSpotify.exe` | The program |
+| `config.ini` | Your settings, kept when you install a newer version |
+| `state.txt` | What to put back if the app or PC crashes |
+| `elite-audio-settings.backup` | Your Elite audio settings before the first change |
+
+Run a newer setup over the top to update. Remove it from Windows Settings >
+Apps, which also deletes your settings.
+
+## What turns Spotify down
+
+| Kind | When | Spotify volume |
+| --- | --- | --- |
+| Jumps | FSD charging until just after arrival, dropping out of supercruise | 25% |
+| Combat | Combat music, being shot at, interdictions | 30% |
+| Ship alerts | Hull damage, shields, heat, being scanned | 40% |
+| Docking | Docking replies, docking, undocking | 45% |
+| Loud game audio | The game suddenly gets louder than it has been | 50% |
+
+Percentages are of your own Spotify volume. Click the tray icon to switch kinds
+on and off, and choose **Edit settings** to change levels, fades or events.
+
+## Game music
+
+While Spotify is playing, the app switches on the music mute in Elite's own
+audio settings, and switches it off again when Spotify stops or the app exits.
+It never undoes a mute you set yourself.
+
+Elite mixes its music into the same stream as everything else, so the settings
+file is the only way in. Elite may only read that file when it starts. If so,
+what counts is whether Spotify was playing when you launched the game.
+
+## Credits
+
+Icons made by [Delapouite](https://delapouite.com), from
+[game-icons.net](https://game-icons.net), used under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The "headphones" and
+"starfighter" icons were recoloured and combined.
+
+## Building
+
+Needs Rust, with the GNU toolchain that `rust-toolchain.toml` selects, and
+[Inno Setup 6](https://jrsoftware.org/isinfo.php). This runs the tests and
+writes `dist\EDSpotify-Setup.exe`:
+
+```
+.\build.ps1
+```
+
+Two commands help with tuning. Both print text, so pipe them to see it:
+
+```
+EDSpotify.exe --replay | more      what your old journals would have triggered
+EDSpotify.exe --meter 30 | more    live Spotify and game levels
+```
