@@ -122,7 +122,7 @@ impl App {
             self.journal.poll(&mut self.logic, now, &self.cfg);
             if now >= self.next_status {
                 self.next_status = now + 0.25;
-                self.journal.poll_status(&mut self.logic);
+                self.journal.poll_status(&mut self.logic, now);
             }
             if self.cfg.enabled {
                 self.reason = self.logic.active(now, &self.cfg);

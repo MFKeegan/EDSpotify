@@ -1,7 +1,7 @@
 //! Follows Elite's newest journal file and Status.json.
 use crate::config::Config;
 use crate::known_folder;
-use crate::logic::{number, timestamp, Logic};
+use crate::logic::{timestamp, Logic, Status};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -86,7 +86,7 @@ impl Journal {
         }
     }
 
-    pub fn poll_status(&mut self, logic: &mut Logic) {
+    pub fn poll_status(&mut self, logic: &mut Logic, now: f64) {
         let path = self.dir.join("Status.json");
         let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
         if modified.is_none() || modified == self.status_time {
@@ -100,6 +100,6 @@ impl Journal {
             return;
         }
         self.status_time = modified;
-        logic.set_flags(number(&text, "Flags").unwrap_or(0));
+        logic.set_status(Status::parse(&text), now);
     }
 }

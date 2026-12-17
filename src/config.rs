@@ -24,7 +24,7 @@ impl Kind {
         match self {
             Kind::Jump => "Jumps",
             Kind::Combat => "Combat",
-            Kind::Alert => "Ship alerts",
+            Kind::Alert => "Alerts",
             Kind::Docking => "Docking",
         }
     }
@@ -78,21 +78,15 @@ impl Config {
                 "no" | "off" | "false" | "0"
             )
         };
-        // Deleting an event line turns it off, so the default events only apply
-        // when the whole section is missing.
-        let source = if user.keys().any(|(s, _)| s == "events") {
-            &user
-        } else {
-            &defaults
-        };
-        let events = source
-            .iter()
-            .filter(|((s, _), _)| s == "events")
-            .filter_map(|((_, name), v)| {
-                let (kind, secs) = v.split_once(',')?;
-                let secs = secs.trim().parse::<f64>().ok().filter(|n| n.is_finite())?;
-                Some((name.clone(), (Kind::parse(kind)?, secs.clamp(0.0, 600.0))))
-            })
+        // The file's events go on top of the default ones, so that events added
+        // in a newer version also reach people who keep their old file.
+        let events = [&defaults, &user]
+            .into_iter()
+            .flat_map(|ini| ini.iter().filter(|((s, _), _)| s == "events"))
+            .map(|((_, name), v)| (name.clone(), parse_event(v)))
+            .collect::<HashMap<_, _>>()
+            .into_iter()
+            .filter_map(|(name, rule)| Some((name, rule?)))
             .collect();
         Config {
             enabled: flag("general", "enabled"),
@@ -116,6 +110,13 @@ impl Config {
     pub fn kind_on(&self, k: Kind) -> bool {
         self.kinds_on[k as usize]
     }
+}
+
+/// "alert, 5"; anything else, such as "off", means no ducking.
+fn parse_event(value: &str) -> Option<(Kind, f64)> {
+    let (kind, secs) = value.split_once(',')?;
+    let secs = secs.trim().parse::<f64>().ok().filter(|n| n.is_finite())?;
+    Some((Kind::parse(kind)?, secs.clamp(0.0, 600.0)))
 }
 
 fn section_name(line: &str) -> Option<String> {
@@ -183,7 +184,7 @@ mod tests {
         assert!(c.enabled && c.mute_game_music && c.kind_on(Kind::Docking));
         assert_eq!(c.level(Kind::Jump), 0.25);
         assert_eq!(c.events["UnderAttack"], (Kind::Combat, 10.0));
-        assert_eq!(c.events.len(), 17);
+        assert_eq!(c.events.len(), 19);
     }
 
     #[test]
@@ -195,11 +196,12 @@ mod tests {
     }
 
     #[test]
-    fn removed_events_stay_removed() {
-        assert_eq!(
-            Config::parse("[events]\nDocked = docking, 3").events.len(),
-            1
-        );
+    fn events_add_to_the_defaults_and_can_be_turned_off() {
+        let c = Config::parse("[events]\nDocked = off\nDied = alert, 3\nMine = jump, 2");
+        assert!(!c.events.contains_key("Docked"));
+        assert_eq!(c.events["Died"], (Kind::Alert, 3.0));
+        assert_eq!(c.events["Mine"], (Kind::Jump, 2.0));
+        assert_eq!(c.events["UnderAttack"], (Kind::Combat, 10.0));
     }
 
     #[test]
@@ -208,7 +210,7 @@ mod tests {
         let c = Config::parse(&format!(
             "{old}[events]\nDocked = loud, 3\nDied = combat, 8"
         ));
-        assert_eq!(c.events.len(), 1);
+        assert!(!c.events.contains_key("Docked"));
         assert_eq!(c.level(Kind::Jump), 0.25);
     }
 

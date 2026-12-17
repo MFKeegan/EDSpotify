@@ -15,6 +15,7 @@ Grab the setup exe from [Releases](https://github.com/MFKeegan/EDSpotify/release
 | Jumps | 25% |
 | Combat and interdictions | 30% |
 | Hull damage, shields, heat, scans | 40% |
+| SRV and suit warnings (health, oxygen, temperature, shields) | 40% |
 | Docking | 45% |
 
 Click the tray icon to change any of this. For specific journal events, use **Edit event list**.
