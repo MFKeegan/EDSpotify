@@ -19,6 +19,10 @@ const MUSIC_BLIP: f64 = 1.5;
 const FLAG_FSD_CHARGING: u64 = 1 << 17;
 const FLAG_INTERDICTED: u64 = 1 << 23;
 const FLAG_FSD_JUMP: u64 = 1 << 30;
+/// From the StartJump event until the ship is in the tunnel.
+const JUMP_COUNTDOWN: f64 = 5.0;
+/// How bad the static gets in hyperspace, where 1 is an interdiction.
+const HYPERSPACE_STATIC: f32 = 0.4;
 /// Longest a jump may last if its arrival event never shows up.
 const JUMP_TIMEOUT: f64 = 90.0;
 
@@ -69,6 +73,15 @@ pub struct Logic {
     combat_music: Option<f64>,
     holds: [f64; Kind::ALL.len()],
     status: Option<Status>,
+    /// Interference from something violent lasts until then.
+    static_until: f64,
+    /// When the ship enters the tunnel.
+    hyperspace: Option<f64>,
+    /// When the ship last dropped at its chosen destination, came close to a
+    /// planet, and was interdicted.
+    arrived: Option<f64>,
+    approached: Option<f64>,
+    interdicted: Option<f64>,
 }
 
 impl Logic {
@@ -87,6 +100,7 @@ impl Logic {
         let Some(event) = field(line, "event") else {
             return;
         };
+        self.track_interference(event, line, t);
         match event {
             "StartJump" => self.jump_until = t + JUMP_TIMEOUT,
             "FSDJump" => self.jump_until = t + 4.0,
@@ -115,6 +129,62 @@ impl Logic {
         }
         if let Some(&(kind, secs)) = cfg.events.get(event) {
             self.hold(kind, t + secs);
+        }
+    }
+
+    fn track_interference(&mut self, event: &str, line: &str, t: f64) {
+        let recent = |when: Option<f64>, secs: f64| when.is_some_and(|w| t - w <= secs);
+        let mut add = |secs: f64| self.static_until = self.static_until.max(t + secs);
+        match event {
+            "Interdicted" => {
+                self.interdicted = Some(t);
+                add(6.0);
+            }
+            "EscapeInterdiction" => self.static_until = t,
+            "JetConeDamage" => add(3.0),
+            "CockpitBreached" => add(5.0),
+            "SystemsShutdown" => add(8.0),
+            "SupercruiseDestinationDrop" => self.arrived = Some(t),
+            "ApproachBody" => self.approached = Some(t),
+            "SupercruiseExit" => {
+                // Elite doesn't say that a drop was an emergency. One in open
+                // space without a destination was, and so was one on reaching a
+                // planet; gliding down starts well after that.
+                let emergency = match field(line, "BodyType") {
+                    Some("Station" | "PlanetaryRing") => false,
+                    Some("Planet") => recent(self.approached, 3.0),
+                    _ => true,
+                };
+                if emergency && !recent(self.arrived, 10.0) && !recent(self.interdicted, 10.0) {
+                    add(5.0);
+                }
+            }
+            _ => {}
+        }
+        match event {
+            "StartJump" if field(line, "JumpType") == Some("Hyperspace") => {
+                self.hyperspace = Some(t + JUMP_COUNTDOWN);
+            }
+            "StartJump" | "FSDJump" | "SupercruiseExit" => self.hyperspace = None,
+            _ => {}
+        }
+    }
+
+    /// How bad the radio signal is, from 0 to 1.
+    pub fn interference(&self, t: f64, cfg: &Config) -> f32 {
+        let caught = self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.flags & FLAG_INTERDICTED != 0);
+        let in_tunnel = self
+            .hyperspace
+            .is_some_and(|start| (start..start + JUMP_TIMEOUT).contains(&t));
+        if cfg.static_danger && (caught || t < self.static_until) {
+            1.0
+        } else if cfg.static_hyperspace && in_tunnel {
+            HYPERSPACE_STATIC
+        } else {
+            0.0
         }
     }
 
@@ -322,6 +392,61 @@ mod tests {
         let b = r#"{ "event":"Music", "MusicTrack":"NoTrack" }"#;
         let (l, c) = run(&[(a, 10.0), (b, 11.0)]);
         assert_eq!(l.active(11.1, &c), None);
+    }
+
+    fn interference(lines: &[(&str, f64)], t: f64) -> f32 {
+        let (l, c) = run(lines);
+        l.interference(t, &c)
+    }
+
+    #[test]
+    fn interdictions_have_static() {
+        let (mut l, c) = run(&[]);
+        assert_eq!(l.interference(10.0, &c), 0.0);
+        l.set_status(status(FLAG_INTERDICTED, 0, 1.0, "Clean"), 10.0);
+        assert_eq!(l.interference(60.0, &c), 1.0);
+        l.set_status(status(0, 0, 1.0, "Clean"), 61.0);
+        assert_eq!(l.interference(61.0, &c), 0.0);
+        let caught = (r#"{ "event":"Interdicted" }"#, 10.0);
+        assert_eq!(interference(&[caught], 15.0), 1.0);
+        let escaped = (r#"{ "event":"EscapeInterdiction" }"#, 12.0);
+        assert_eq!(interference(&[caught, escaped], 12.1), 0.0);
+    }
+
+    #[test]
+    fn only_emergency_drops_have_static() {
+        let exit = |body: &str| format!(r#"{{ "event":"SupercruiseExit", "BodyType":"{body}" }}"#);
+        let (star, planet) = (exit("Star"), exit("Planet"));
+        let arrive = r#"{ "event":"SupercruiseDestinationDrop" }"#;
+        let approach = r#"{ "event":"ApproachBody" }"#;
+        assert_eq!(interference(&[(&star, 10.0)], 11.0), 1.0);
+        assert_eq!(interference(&[(&star, 10.0)], 16.0), 0.0);
+        assert_eq!(interference(&[(arrive, 8.0), (&star, 10.0)], 11.0), 0.0);
+        assert_eq!(interference(&[(&exit("Station"), 10.0)], 11.0), 0.0);
+        assert_eq!(interference(&[(&exit("PlanetaryRing"), 10.0)], 11.0), 0.0);
+        assert_eq!(interference(&[(approach, 9.0), (&planet, 10.0)], 11.0), 1.0);
+        // Landing: the glide starts a while after coming close.
+        assert_eq!(interference(&[(approach, 9.0), (&planet, 33.0)], 34.0), 0.0);
+    }
+
+    #[test]
+    fn hyperspace_has_light_static() {
+        let start = (r#"{ "event":"StartJump", "JumpType":"Hyperspace" }"#, 10.0);
+        assert_eq!(interference(&[start], 14.0), 0.0);
+        assert_eq!(interference(&[start], 16.0), HYPERSPACE_STATIC);
+        let end = (r#"{ "event":"FSDJump" }"#, 28.0);
+        assert_eq!(interference(&[start, end], 28.1), 0.0);
+        let supercruise = r#"{ "event":"StartJump", "JumpType":"Supercruise" }"#;
+        assert_eq!(interference(&[(supercruise, 10.0)], 16.0), 0.0);
+    }
+
+    #[test]
+    fn static_can_be_turned_off() {
+        let off = Config::parse("[static]\ndanger = no\nhyperspace = no");
+        let (l, _) = run(&[(r#"{ "event":"Interdicted" }"#, 10.0)]);
+        assert_eq!(l.interference(11.0, &off), 0.0);
+        let jump = r#"{ "event":"StartJump", "JumpType":"Hyperspace" }"#;
+        assert_eq!(run(&[(jump, 10.0)]).0.interference(16.0, &off), 0.0);
     }
 
     #[test]

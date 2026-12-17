@@ -4,6 +4,7 @@ mod app;
 mod audio;
 mod config;
 mod gamemusic;
+mod interference;
 mod journal;
 mod logic;
 mod settings;

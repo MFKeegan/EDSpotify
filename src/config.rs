@@ -48,6 +48,10 @@ pub struct Config {
     pub fade_down: f64,
     pub fade_up: f64,
     pub release_delay: f64,
+    /// Static during interdictions, emergency drops and the like.
+    pub static_danger: bool,
+    pub static_hyperspace: bool,
+    pub static_volume: f32,
     levels: [f32; Kind::ALL.len()],
     kinds_on: [bool; Kind::ALL.len()],
     pub events: HashMap<String, (Kind, f64)>,
@@ -97,6 +101,9 @@ impl Config {
             fade_down: num("general", "fade_down", 0.01, 30.0),
             fade_up: num("general", "fade_up", 0.01, 30.0),
             release_delay: num("general", "release_delay", 0.0, 60.0),
+            static_danger: flag("static", "danger"),
+            static_hyperspace: flag("static", "hyperspace"),
+            static_volume: num("static", "volume", 0.0, 100.0) as f32 / 100.0,
             levels: Kind::ALL.map(|k| num("levels", k.key(), 0.0, 100.0) as f32 / 100.0),
             kinds_on: Kind::ALL.map(|k| flag("enabled", k.key())),
             events,
@@ -184,7 +191,7 @@ mod tests {
         assert!(c.enabled && c.mute_game_music && c.kind_on(Kind::Docking));
         assert_eq!(c.level(Kind::Jump), 0.25);
         assert_eq!(c.events["UnderAttack"], (Kind::Combat, 10.0));
-        assert_eq!(c.events.len(), 19);
+        assert_eq!(c.events.len(), 21);
     }
 
     #[test]

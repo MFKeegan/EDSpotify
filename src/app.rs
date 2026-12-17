@@ -1,6 +1,7 @@
 //! Ties the game, the mixer and the settings together, one tick at a time.
 use crate::audio::{self, Audio};
 use crate::config::{self, Config, Kind};
+use crate::interference::Interference;
 use crate::journal::{self, Journal};
 use crate::logic::{Fader, Logic};
 use crate::{gamemusic, state::State, update::Version};
@@ -20,6 +21,9 @@ pub struct App {
     journal: Journal,
     logic: Logic,
     fader: Fader,
+    interference: Interference,
+    /// What Spotify's volume is multiplied by right now.
+    gain: f32,
     game_running: bool,
     spotify_playing: bool,
     last_sound: f64,
@@ -28,6 +32,7 @@ pub struct App {
     music_synced: Option<(bool, bool)>,
     pub music_error: Option<String>,
     test_until: f64,
+    static_test_until: f64,
     last_tick: Instant,
     next_scan: f64,
     next_status: f64,
@@ -53,6 +58,8 @@ impl App {
             journal: Journal::new(PathBuf::new()),
             logic: Logic::default(),
             fader: Fader::new(),
+            interference: Interference::new(),
+            gain: 1.0,
             game_running: false,
             spotify_playing: false,
             last_sound: f64::MIN,
@@ -60,6 +67,7 @@ impl App {
             music_synced: None,
             music_error: None,
             test_until: 0.0,
+            static_test_until: 0.0,
             last_tick: Instant::now(),
             next_scan: 0.0,
             next_status: 0.0,
@@ -112,12 +120,13 @@ impl App {
         }
 
         // Fully ducked Spotify may read as silent, so don't judge it then.
-        if self.audio.spotify_peak() > 0.0005 || (self.spotify_playing && self.fader.gain < 0.05) {
+        if self.audio.spotify_peak() > 0.0005 || (self.spotify_playing && self.gain < 0.05) {
             self.last_sound = now;
         }
         self.spotify_playing = now - self.last_sound < self.cfg.stopped_after;
 
         self.reason = None;
+        let mut bad_signal = 0.0;
         if self.game_running {
             self.journal.poll(&mut self.logic, now, &self.cfg);
             if now >= self.next_status {
@@ -126,24 +135,35 @@ impl App {
             }
             if self.cfg.enabled {
                 self.reason = self.logic.active(now, &self.cfg);
+                if self.spotify_playing {
+                    bad_signal = self.logic.interference(now, &self.cfg);
+                }
             }
+        }
+        let testing_static = now < self.static_test_until;
+        if testing_static {
+            bad_signal = 1.0;
         }
         let testing = now < self.test_until;
         let kind = if testing {
             Some(Kind::Jump)
+        } else if testing_static {
+            Some(Kind::Combat)
         } else {
             self.reason
         };
         let gain = self
             .fader
             .step(kind.map(|k| self.cfg.level(k)), now, dt, &self.cfg);
-        self.audio.set_gain(gain);
+        let volume = self.cfg.static_volume;
+        self.gain = gain * self.interference.step(bad_signal, volume, now, dt);
+        self.audio.set_gain(self.gain);
 
         self.sync_game_music();
         if self.audio.saved_changed {
             self.save_state();
         }
-        if self.game_running || testing || gain < 1.0 {
+        if self.game_running || testing || self.gain < 1.0 || self.interference.active() {
             FAST_MS
         } else {
             IDLE_MS
@@ -207,8 +227,12 @@ impl App {
         self.test_until = unix_now() + 3.0;
     }
 
+    pub fn test_static(&mut self) {
+        self.static_test_until = unix_now() + 5.0;
+    }
+
     pub fn ducking(&self) -> bool {
-        self.fader.gain < 1.0
+        self.gain < 1.0
     }
 
     /// Put everything back the way we found it.
