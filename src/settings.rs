@@ -56,9 +56,7 @@ const CHECKS: [Check; 7] = [
     ),
     ("enabled", "jump", "Jumps", |c| c.kind_on(Kind::Jump)),
     ("enabled", "combat", "Combat", |c| c.kind_on(Kind::Combat)),
-    ("enabled", "alert", "Ship alerts", |c| {
-        c.kind_on(Kind::Alert)
-    }),
+    ("enabled", "alert", "Alerts", |c| c.kind_on(Kind::Alert)),
     ("enabled", "docking", "Docking", |c| {
         c.kind_on(Kind::Docking)
     }),
