@@ -75,8 +75,8 @@ pub fn clean_up(dir: &Path) {
     if !state.volumes.is_empty() {
         // Finding a session again is what restores its saved volume.
         if let Ok(mut a) = audio::Audio::new(state.volumes) {
-            let (spotify, game) = audio::pids();
-            a.refresh(&spotify, &game);
+            let (spotify, _) = audio::find_programs();
+            a.refresh(&spotify);
         }
     }
 }

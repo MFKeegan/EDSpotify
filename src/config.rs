@@ -6,17 +6,10 @@ pub enum Kind {
     Combat,
     Alert,
     Docking,
-    Loud,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
-        Kind::Jump,
-        Kind::Combat,
-        Kind::Alert,
-        Kind::Docking,
-        Kind::Loud,
-    ];
+    pub const ALL: [Kind; 4] = [Kind::Jump, Kind::Combat, Kind::Alert, Kind::Docking];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -24,7 +17,6 @@ impl Kind {
             Kind::Combat => "combat",
             Kind::Alert => "alert",
             Kind::Docking => "docking",
-            Kind::Loud => "loud",
         }
     }
 
@@ -34,7 +26,6 @@ impl Kind {
             Kind::Combat => "Combat",
             Kind::Alert => "Ship alerts",
             Kind::Docking => "Docking",
-            Kind::Loud => "Loud game audio",
         }
     }
 
@@ -56,10 +47,8 @@ pub struct Config {
     pub fade_down: f64,
     pub fade_up: f64,
     pub release_delay: f64,
-    pub threshold_db: f32,
-    pub floor_db: f32,
-    levels: [f32; 5],
-    kinds_on: [bool; 5],
+    levels: [f32; Kind::ALL.len()],
+    kinds_on: [bool; Kind::ALL.len()],
     pub events: HashMap<String, (Kind, f64)>,
 }
 
@@ -112,8 +101,6 @@ impl Config {
             fade_down: num("general", "fade_down", 0.01, 30.0),
             fade_up: num("general", "fade_up", 0.01, 30.0),
             release_delay: num("general", "release_delay", 0.0, 60.0),
-            threshold_db: num("loud", "threshold_db", 1.0, 60.0) as f32,
-            floor_db: num("loud", "floor_db", -70.0, 0.0) as f32,
             levels: Kind::ALL.map(|k| num("levels", k.key(), 0.0, 100.0) as f32 / 100.0),
             kinds_on: Kind::ALL.map(|k| flag("enabled", k.key())),
             events,
@@ -191,7 +178,7 @@ mod tests {
     #[test]
     fn defaults_parse() {
         let c = Config::parse("");
-        assert!(c.enabled && c.mute_game_music && c.kind_on(Kind::Loud));
+        assert!(c.enabled && c.mute_game_music && c.kind_on(Kind::Docking));
         assert_eq!(c.level(Kind::Jump), 0.25);
         assert_eq!(c.events["UnderAttack"], (Kind::Combat, 10.0));
         assert_eq!(c.events.len(), 17);
@@ -211,6 +198,16 @@ mod tests {
             Config::parse("[events]\nDocked = docking, 3").events.len(),
             1
         );
+    }
+
+    #[test]
+    fn settings_from_older_versions_are_ignored() {
+        let old = "[levels]\nloud = 50\n[enabled]\nloud = yes\n[loud]\nthreshold_db = 9\n";
+        let c = Config::parse(&format!(
+            "{old}[events]\nDocked = loud, 3\nDied = combat, 8"
+        ));
+        assert_eq!(c.events.len(), 1);
+        assert_eq!(c.level(Kind::Jump), 0.25);
     }
 
     #[test]

@@ -1,9 +1,10 @@
-//! Embeds the icons in the exe. The GNU toolchain that rustup installs has no
+//! Embeds the icons and manifest in the exe. The GNU toolchain that rustup installs has no
 //! resource compiler, so this writes the resource section as an object file.
 use std::{env, fs, path::Path};
 
 const RT_ICON: u32 = 3;
 const RT_GROUP_ICON: u32 = 14;
+const RT_MANIFEST: u32 = 24;
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([b[i], b[i + 1]])
@@ -31,7 +32,13 @@ fn main() {
         }
         groups.push((i as u32 + 1, group));
     }
-    let object = object_file(&[(RT_ICON, icons), (RT_GROUP_ICON, groups)]);
+    println!("cargo:rerun-if-changed=assets/app.manifest");
+    let manifest = vec![(1, fs::read("assets/app.manifest").unwrap())];
+    let object = object_file(&[
+        (RT_ICON, icons),
+        (RT_GROUP_ICON, groups),
+        (RT_MANIFEST, manifest),
+    ]);
     let path = Path::new(&env::var("OUT_DIR").unwrap()).join("icons.o");
     fs::write(&path, object).unwrap();
     println!("cargo:rustc-link-arg-bins={}", path.display());

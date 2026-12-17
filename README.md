@@ -31,10 +31,17 @@ Apps, which also deletes your settings.
 | Combat | Combat music, being shot at, interdictions | 30% |
 | Ship alerts | Hull damage, shields, heat, being scanned | 40% |
 | Docking | Docking replies, docking, undocking | 45% |
-| Loud game audio | The game suddenly gets louder than it has been | 50% |
 
-Percentages are of your own Spotify volume. Click the tray icon to switch kinds
-on and off, and choose **Edit settings** to change levels, fades or events.
+Percentages are of your own Spotify volume.
+
+## Settings
+
+Click the tray icon, or start EDSpotify again while it is running, to open the
+settings window. Changes apply straight away. Right-click the icon for a quick
+menu.
+
+**Edit event list** opens `config.ini`, where you can add any event from Elite's
+journal or change how long each one lasts.
 
 ## Game music
 
@@ -67,7 +74,7 @@ Two commands help with tuning. Both print text, so pipe them to see it:
 
 ```
 EDSpotify.exe --replay | more      what your old journals would have triggered
-EDSpotify.exe --meter 30 | more    live Spotify and game levels
+EDSpotify.exe --meter 30 | more    live Spotify level and volume
 ```
 
 ## Changes and releases

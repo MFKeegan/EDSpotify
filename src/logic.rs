@@ -12,7 +12,7 @@ const JUMP_TIMEOUT: f64 = 90.0;
 pub struct Logic {
     jump_until: f64,
     combat_music: bool,
-    holds: [f64; 5],
+    holds: [f64; Kind::ALL.len()],
     flags: u64,
 }
 
@@ -54,7 +54,7 @@ impl Logic {
         }
     }
 
-    pub fn hold(&mut self, kind: Kind, until: f64) {
+    fn hold(&mut self, kind: Kind, until: f64) {
         let h = &mut self.holds[kind as usize];
         *h = h.max(until);
     }
@@ -76,32 +76,6 @@ impl Logic {
             .into_iter()
             .filter(|&k| cfg.kind_on(k) && self.is_active(k, t))
             .min_by(|&a, &b| cfg.level(a).total_cmp(&cfg.level(b)))
-    }
-}
-
-/// Spots the game suddenly getting louder than it has been lately.
-#[derive(Default)]
-pub struct LoudDetector {
-    fast: f32,
-    slow: f32,
-    age: f32,
-}
-
-impl LoudDetector {
-    pub fn update(&mut self, peak: f32, dt: f32, threshold_db: f32, floor_db: f32) -> bool {
-        let db = 20.0 * peak.max(1e-4).log10();
-        // The average never sinks far below the floor, so ordinary ambience
-        // after a silence is not a cue.
-        let average_input = db.max(floor_db - threshold_db);
-        if self.age == 0.0 {
-            self.fast = db;
-            self.slow = average_input;
-        }
-        self.age += dt;
-        let ease = |tau: f32| 1.0 - (-dt / tau).exp();
-        self.fast += (db - self.fast) * ease(0.15);
-        self.slow += (average_input - self.slow) * ease(10.0);
-        self.age > 5.0 && self.fast > floor_db && self.fast > self.slow + threshold_db
     }
 }
 
@@ -247,18 +221,5 @@ mod tests {
             f.step(None, 2.0 + i as f64 * 0.05, 0.05, &c);
         }
         assert_eq!(f.gain, 1.0);
-    }
-
-    #[test]
-    fn loud_detector_fires_on_a_jump_in_level_then_adapts() {
-        let mut d = LoudDetector::default();
-        let mut feed = |peak: f32, secs: f32| {
-            let n = (secs / 0.05) as usize;
-            (0..n).filter(|_| d.update(peak, 0.05, 9.0, -32.0)).count()
-        };
-        assert_eq!(feed(0.05, 30.0), 0);
-        assert!(feed(0.5, 1.0) > 10);
-        feed(0.5, 60.0);
-        assert_eq!(feed(0.5, 5.0), 0);
     }
 }

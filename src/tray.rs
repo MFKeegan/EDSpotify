@@ -1,7 +1,8 @@
 //! Tray icon, menu and message loop. Everything runs on this one thread.
 use crate::app::{App, FAST_MS};
 use crate::config::Kind;
-use crate::{message, system, wide, CLASS, MUTEX};
+use crate::settings::{self, yes_no};
+use crate::{system, wide, CLASS, MUTEX};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use windows::core::{w, PCWSTR};
@@ -12,12 +13,14 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WM_TRAY: u32 = WM_APP + 1;
+/// Sent by a second copy, so that starting the app again opens its settings.
+const WM_SETTINGS: u32 = WM_APP + 2;
 const TIMER: usize = 1;
 
 const ID_ENABLED: usize = 1;
 const ID_MUSIC: usize = 2;
 const ID_TEST: usize = 3;
-const ID_CONFIG: usize = 4;
+const ID_SETTINGS: usize = 4;
 const ID_STARTUP: usize = 5;
 const ID_EXIT: usize = 6;
 const ID_KIND: usize = 10;
@@ -30,12 +33,12 @@ thread_local! {
 }
 
 /// Run `f` on the app, unless we are already inside it.
-fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f)))
 }
 
 /// Icon 1 is the normal one and 2 the ducking one; see build.rs.
-fn load_icon(ducking: bool) -> HICON {
+pub fn load_icon(ducking: bool) -> HICON {
     let id = PCWSTR((1 + ducking as usize) as _);
     unsafe {
         let (w, h) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
@@ -124,7 +127,7 @@ fn show_menu(hwnd: HWND) {
         }
         separator();
         add(MF_ENABLED, ID_TEST, "Test duck (3 seconds)");
-        add(MF_ENABLED, ID_CONFIG, "Edit settings");
+        add(MF_ENABLED, ID_SETTINGS, "Settings...");
         add(check(startup), ID_STARTUP, "Start with Windows");
         add(MF_ENABLED, ID_EXIT, "Exit");
         let mut p = POINT::default();
@@ -137,31 +140,35 @@ fn show_menu(hwnd: HWND) {
     };
     match choice {
         ID_ENABLED => {
-            with_app(|a| a.change_config("general", "enabled", !enabled));
+            with_app(|a| a.change_config("general", "enabled", yes_no(!enabled)));
         }
         ID_MUSIC => {
-            with_app(|a| a.change_config("general", "mute_game_music", !music));
+            with_app(|a| a.change_config("general", "mute_game_music", yes_no(!music)));
         }
         ID_TEST => {
             with_app(App::test);
-            unsafe { SetTimer(hwnd, TIMER, FAST_MS, None) };
+            wake();
         }
-        ID_CONFIG => {
-            if let Some(path) = with_app(|a| a.dir.join("config.ini")) {
-                let path = wide(&path.to_string_lossy());
-                let path = PCWSTR(path.as_ptr());
-                unsafe { ShellExecuteW(None, w!("open"), path, None, None, SW_SHOWNORMAL) };
-            }
-        }
+        ID_SETTINGS => settings::open(),
         ID_STARTUP => system::set_start_with_windows(!startup),
         ID_EXIT => unsafe {
             let _ = DestroyWindow(hwnd);
         },
         ID_KIND.. => {
             let i = choice - ID_KIND;
-            with_app(|a| a.change_config("enabled", Kind::ALL[i].key(), !kinds[i]));
+            with_app(|a| a.change_config("enabled", Kind::ALL[i].key(), yes_no(!kinds[i])));
         }
         _ => {}
+    }
+    settings::refresh();
+}
+
+/// Tick again right away instead of at the end of an idle wait.
+pub fn wake() {
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(CLASS, None) {
+            SetTimer(hwnd, TIMER, FAST_MS, None);
+        }
     }
 }
 
@@ -173,11 +180,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 update_icon(hwnd, NIM_MODIFY);
             }
         }
-        WM_TRAY => {
-            if matches!(lp.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP) {
-                show_menu(hwnd);
-            }
-        }
+        WM_TRAY => match lp.0 as u32 {
+            WM_LBUTTONUP => settings::open(),
+            WM_RBUTTONUP => show_menu(hwnd),
+            _ => {}
+        },
+        WM_SETTINGS => settings::open(),
         // Windows is signing out or shutting down.
         WM_ENDSESSION if wp.0 != 0 => unsafe {
             let _ = KillTimer(hwnd, TIMER);
@@ -200,10 +208,13 @@ pub fn run(dir: PathBuf) -> windows::core::Result<()> {
     unsafe {
         let _mutex = CreateMutexW(None, false, MUTEX)?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            message(
-                "EDSpotify is already running. Look for its icon by the clock.",
-                MB_ICONINFORMATION,
-            );
+            if let Ok(h) = FindWindowW(CLASS, None) {
+                // Let the running copy bring its window to the front.
+                let mut pid = 0;
+                GetWindowThreadProcessId(h, Some(&mut pid));
+                let _ = AllowSetForegroundWindow(pid);
+                let _ = PostMessageW(h, WM_SETTINGS, WPARAM(0), LPARAM(0));
+            }
             return Ok(());
         }
         let instance = GetModuleHandleW(None)?;
@@ -236,6 +247,10 @@ pub fn run(dir: PathBuf) -> windows::core::Result<()> {
         SetTimer(hwnd, TIMER, FAST_MS, None);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            // Tab and Escape in the settings window.
+            if settings::handle().is_some_and(|h| IsDialogMessageW(h, &msg).as_bool()) {
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

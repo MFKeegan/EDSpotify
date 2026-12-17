@@ -2,7 +2,7 @@
 use crate::audio::{self, Audio};
 use crate::config::{self, Config, Kind};
 use crate::journal::{self, Journal};
-use crate::logic::{Fader, Logic, LoudDetector};
+use crate::logic::{Fader, Logic};
 use crate::{gamemusic, state::State};
 use std::fs;
 use std::path::PathBuf;
@@ -13,13 +13,12 @@ pub const FAST_MS: u32 = 50;
 const IDLE_MS: u32 = 1000;
 
 pub struct App {
-    pub dir: PathBuf,
+    dir: PathBuf,
     pub cfg: Config,
     cfg_time: Option<SystemTime>,
     audio: Audio,
     journal: Journal,
     logic: Logic,
-    loud: LoudDetector,
     fader: Fader,
     game_running: bool,
     spotify_playing: bool,
@@ -50,7 +49,6 @@ impl App {
             audio: Audio::new(state.volumes)?,
             journal: Journal::new(PathBuf::new()),
             logic: Logic::default(),
-            loud: LoudDetector::default(),
             fader: Fader::new(),
             game_running: false,
             spotify_playing: false,
@@ -74,8 +72,12 @@ impl App {
         Ok(app)
     }
 
-    fn load_config(&mut self) {
-        let path = self.dir.join("config.ini");
+    pub fn config_file(&self) -> PathBuf {
+        self.dir.join("config.ini")
+    }
+
+    pub fn load_config(&mut self) {
+        let path = self.config_file();
         let time = fs::metadata(&path).and_then(|m| m.modified()).ok();
         if time != self.cfg_time {
             self.cfg = Config::parse(&fs::read_to_string(&path).unwrap_or_default());
@@ -83,10 +85,10 @@ impl App {
         }
     }
 
-    pub fn change_config(&mut self, section: &str, key: &str, on: bool) {
-        let path = self.dir.join("config.ini");
+    pub fn change_config(&mut self, section: &str, key: &str, value: &str) {
+        let path = self.config_file();
         let text = fs::read_to_string(&path).unwrap_or_else(|_| config::DEFAULT.into());
-        let text = config::set_value(&text, section, key, if on { "yes" } else { "no" });
+        let text = config::set_value(&text, section, key, value);
         let _ = fs::write(&path, &text);
         self.cfg = Config::parse(&text);
         self.cfg_time = fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -115,13 +117,6 @@ impl App {
             if now >= self.next_status {
                 self.next_status = now + 0.25;
                 self.journal.poll_status(&mut self.logic);
-            }
-            let peak = self.audio.game_peak();
-            if self
-                .loud
-                .update(peak, dt as f32, self.cfg.threshold_db, self.cfg.floor_db)
-            {
-                self.logic.hold(Kind::Loud, now + 1.5);
             }
             if self.cfg.enabled {
                 self.reason = self.logic.active(now, &self.cfg);
@@ -152,12 +147,10 @@ impl App {
     /// The slower checks: settings, which programs run, which journal is newest.
     fn scan(&mut self) {
         self.load_config();
-        let (spotify, game) = audio::pids();
-        self.audio.refresh(&spotify, &game);
-        let running = !game.is_empty();
+        let (spotify, running) = audio::find_programs();
+        self.audio.refresh(&spotify);
         if self.game_running && !running {
             self.logic.reset();
-            self.loud = LoudDetector::default();
         }
         self.game_running = running;
         if running {
